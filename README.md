@@ -60,6 +60,16 @@ Useful commands:
 
 For host-based development, install dependencies with `pnpm install`, configure the variables shown in `.env.example`, generate the Prisma client with `pnpm db:generate`, and run migrations with `pnpm db:migrate`.
 
+### Protect staged changes
+
+Gitleaks is required for every commit. Set up the pre-commit hook in each new clone before making the first commit.
+
+Install [Gitleaks](https://github.com/gitleaks/gitleaks#installing) and make it available on your `PATH`. Check `git config --get core.hooksPath` for existing hooks, then set `git config --local core.hooksPath .githooks` if the repository can use its own hook directory. If you already use a custom hook directory, invoke the repository hook from your existing pre-commit hook.
+
+On macOS and Linux, ensure the hook is executable with `chmod +x .githooks/pre-commit`.
+
+The hook checks staged changes, blocks common local environment and key files, and runs Gitleaks with credential values redacted. `.env.example` is allowed by the path check and is still scanned. Use synthetic fixtures and inspect the staged changes for personal or internal data that may lack recognizable secret patterns.
+
 ## 🧠 Lessons Learned
 
 Building this pipeline reinforces several backend engineering principles:
