@@ -5,6 +5,7 @@ A TypeScript monorepo for ingesting technology news from multiple sources, proce
 ## ✨ Features
 
 - Multi-source ingestion with source registration and RSS fetching
+- Express backend API with session-based authentication and role-based access control
 - Structured persistence with PostgreSQL + Prisma
 - Queue-based background processing with BullMQ + Redis
 - AI-powered embedding generation using OpenAI
@@ -15,46 +16,61 @@ A TypeScript monorepo for ingesting technology news from multiple sources, proce
 
 - [TypeScript](https://www.typescriptlang.org/)
 - [Node.js](https://nodejs.org/)
+- [Express.js](https://expressjs.com/)
 - [pnpm Workspaces](https://pnpm.io/workspaces)
 - [Prisma](https://www.prisma.io/)
 - [PostgreSQL](https://www.postgresql.org/)
 - [Redis](https://redis.io/)
 - [BullMQ](https://bullmq.io/)
 - [OpenAI API](https://platform.openai.com/)
-- [Ollama](https://ollama.com/) (used by local concept-extraction components)
 - [Docker Compose](https://docs.docker.com/compose/)
 
 ## 🚀 Deployment
 
 This project is currently configured for local and self-hosted execution:
 
-- **PostgreSQL**, **Redis**, and **Ollama** are provisioned via `docker-compose.yml`
+- **PostgreSQL** and **Redis** are provisioned via `docker-compose.yml`
 - Worker processes run from the monorepo and connect to those services
+- Backend API runs from the monorepo and uses PostgreSQL-backed sessions
 - Database schema and migrations are managed with Prisma
 
 ### Local Runbook
 
-1. Install dependencies:
-   - `pnpm install`
-2. Start infrastructure services:
-   - `docker compose up -d`
-3. Configure environment variables (for example):
-   - `DATABASE_URL`
-   - `OPENAI_API_KEY`
-   - `REDIS_HOST`
-   - `REDIS_PORT`
-4. Generate Prisma client:
-   - `pnpm db:generate`
-5. Run migrations:
-   - `pnpm db:migrate`
-6. Register sources:
-   - `pnpm wk:source:register`
-7. Run worker flow:
-   - `pnpm wk:dev`
-8. Start queue listener (separate terminal):
-   - `pnpm wk:queue:listen`
-9. Start the frontend app (separate terminal):
-   - `pnpm fe:dev`
+1. Install Docker Desktop (or Docker Engine with the Compose plugin).
+2. Clone the repository and create the local environment file:
+   - `cp .env.example .env`
+   - Replace the example PostgreSQL, Redis, and session credentials in `.env`.
+   - Wrap any credential containing `$` in single quotes, for example `REDIS_PASSWORD='value$part'`.
+3. Start the complete stack:
+   - `docker compose up --build`
+4. Open `http://localhost:3000`.
+
+Compose builds dedicated backend, worker, and frontend images, installs dependencies, generates the Prisma client where needed, waits for PostgreSQL and Redis, applies migrations, registers sources, and then starts the application services. No host installation of Node.js or pnpm is required. The first registered account becomes `ADMIN` to bootstrap role-protected routes.
+
+All credentials are read from the ignored root `.env` file; none are stored in `docker-compose.yml`. OpenAI-backed worker jobs require a real `OPENAI_API_KEY`, but that variable may remain empty when those jobs are not used. The port variables are optional overrides. Docker Compose derives each application's database URL from the PostgreSQL credentials and connects it to the internal `postgres` service; `DATABASE_URL` in `.env` is for host-based development.
+
+Useful commands:
+
+- Start in the background: `docker compose up --build -d`
+- View service status: `docker compose ps`
+- Follow logs: `docker compose logs -f`
+- Stop services while preserving data: `docker compose down`
+- Stop services and delete local database/queue data: `docker compose down --volumes`
+- Run only infrastructure for host-based development: `docker compose up -d postgres redis`
+
+For host-based development, install dependencies with `pnpm install`, configure the variables shown in `.env.example`, generate the Prisma client with `pnpm db:generate`, and run migrations with `pnpm db:migrate`.
+
+Set `WORKER_AI_ENABLED=false` for RSS-only ingestion. The worker stores standardized articles in PostgreSQL with `OPENAI_API_KEY` unset and skips AI queues and candidate requeueing. The default `true` keeps metadata extraction enabled. The first ingestion cycle starts with the worker. Each following cycle starts five minutes after the previous worker cycle ends.
+
+### Protect staged changes
+
+Gitleaks is required for every commit. Set up the pre-commit hook in each new clone before making the first commit.
+
+Install [Gitleaks](https://github.com/gitleaks/gitleaks#installing) and make it available on your `PATH`. Check `git config --get core.hooksPath` for existing hooks, then set `git config --local core.hooksPath .githooks` if the repository can use its own hook directory. If you already use a custom hook directory, invoke the repository hook from your existing pre-commit hook.
+
+On macOS and Linux, ensure the hook is executable with `chmod +x .githooks/pre-commit`.
+
+The hook checks staged changes, blocks common local environment and key files, and runs Gitleaks with credential values redacted. `.env.example` is allowed by the path check and is still scanned. Use synthetic fixtures and inspect the staged changes for personal or internal data that may lack recognizable secret patterns.
 
 ## 🧠 Lessons Learned
 

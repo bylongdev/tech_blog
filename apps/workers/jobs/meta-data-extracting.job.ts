@@ -1,13 +1,17 @@
+/** Extracts metadata and updates the candidate's processing state. */
 import { MetaDataExtractingService } from "../services/extracting/meta-data-extracting.service.js";
-
-import type { MetadataArticleDTO } from "@techblog/shared";
 
 class MetaDataExtractingJob extends MetaDataExtractingService {
 	constructor() {
 		super();
 	}
 
-	async extract(candidateId: string, input: string) {
+	/** Processes one candidate using the existing extraction service.
+	 * @param candidateId - Candidate that receives the extracted metadata.
+	 * @param input - Standardized article text.
+	 * @returns A promise that resolves when the candidate is updated.
+	 */
+	async extract(candidateId: string, input: string): Promise<void> {
 		console.log(
 			`Starting metadata extraction for candidate ID: ${candidateId}`,
 		);

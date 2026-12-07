@@ -1,68 +1,152 @@
+x-app-environment: &app-environment
+  DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+
 services:
   postgres:
-    image: postgres:17
-    container_name: techblog-postgres
+    image: postgres:17-bookworm
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin
-      POSTGRES_DB: techblog
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
     ports:
-      - "5433:5432"
-
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d techblog"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
 
   redis:
     image: redis:7-alpine
-    container_name: techblog-redis
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  ollama:
-    image: ollama/ollama:latest
-    container_name: techblog-ollama
-    ports:
-      - "11435:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-
-  worker:
-    image: node:22-bookworm
-    container_name: techblog-worker
     restart: unless-stopped
-    working_dir: /workspace
-    env_file:
-      - .env
     environment:
-      DATABASE_URL: postgresql://admin:admin@postgres:5432/techblog
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     command:
       - sh
       - -c
-      - corepack enable && pnpm config set store-dir /pnpm/store && pnpm install --frozen-lockfile && pnpm --filter @techblog/worker dev
+      - exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
-      - .:/workspace
-      - worker_node_modules:/workspace/node_modules
-      - pnpm_store:/pnpm/store
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    image: techblog-backend:local
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      <<: *app-environment
+      NODE_ENV: development
+      BACKEND_PORT: "4000"
+      #FRONTEND_ORIGIN: http://localhost:${FRONTEND_PORT:-3000}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+    ports:
+      - "${BACKEND_PORT:-4000}:4000"
+    depends_on:
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  worker:
+    image: techblog-worker:local
+    build:
+      context: .
+      dockerfile: apps/workers/Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      <<: *app-environment
+      WORKER_AI_ENABLED: ${WORKER_AI_ENABLED:-true}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        rm -f /tmp/worker-ready
+        pnpm --filter @techblog/database prisma migrate deploy
+        pnpm --filter @techblog/worker source:register
+        touch /tmp/worker-ready
+        exec pnpm --filter @techblog/worker dev
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/worker-ready"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+      start_period: 10s
+
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   restart: unless-stopped
+  #   command:
+  #     - tunnel
+  #     - --no-autoupdate
+  #     - run
+  #     - --token
+  #     - ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+  #   depends_on:
+  #     backend:
+  #       condition: service_healthy
+
+  # frontend:
+  #   image: techblog-frontend:local
+  #   build:
+  #     context: .
+  #     dockerfile: apps/frontend/Dockerfile
+  #   init: true
+  #   restart: unless-stopped
+  #   environment:
+  #     SERVER_API_URL: http://backend:4000
+  #     HOSTNAME: 0.0.0.0
+  #   ports:
+  #     - "${FRONTEND_PORT:-3000}:3000"
+  #   depends_on:
+  #     backend:
+  #       condition: service_healthy
+  #   healthcheck:
+  #     test:
+  #       [
+  #         "CMD",
+  #         "node",
+  #         "-e",
+  #         "fetch('http://localhost:3000').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+  #       ]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 12
+  #     start_period: 20s
 
 volumes:
   postgres_data:
-  ollama_data:
-  worker_node_modules:
-  pnpm_store:
+  redis_data:

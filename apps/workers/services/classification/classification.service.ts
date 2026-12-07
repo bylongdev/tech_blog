@@ -1,8 +1,24 @@
+/** Classifies articles using a structured OpenAI response. */
 import { OpenAIClient } from "../../agents/lib/openai/openai.client.js";
+
+const CLASSIFICATION_SCHEMA = {
+	type: "object",
+	additionalProperties: false,
+	properties: {
+		category: { type: "string" },
+		type: { type: "string" },
+		subCategory: { type: "string" },
+	},
+	required: ["category", "type", "subCategory"],
+};
 
 class ClassificationService {
 	private client = new OpenAIClient("gpt-4o");
 
+	/** Classifies one article.
+	 * @param input - Article text.
+	 * @returns Serialized classification metadata.
+	 */
 	public async classify(input: string): Promise<string> {
 		try {
 			if (!input || input.trim() === "") {
@@ -38,9 +54,9 @@ class ClassificationService {
 
 							`.trim();
 
-			const response = await this.client.prompt(PROMPT, input.trim());
+			const response = await this.client.prompt(PROMPT, input.trim(), CLASSIFICATION_SCHEMA);
 
-			return response;
+			return JSON.stringify(response);
 		} catch (error) {
 			console.error("Error in classify:", error);
 			throw error;

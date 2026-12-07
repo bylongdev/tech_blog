@@ -1,65 +1,110 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { useTheme } from "next-themes";
+import React, { useState } from "react";
+import ArticleCard from "@/components/article-card";
+
+type Props = {
+  children?: React.ReactNode;
+};
+
+const CATEGORIES = [
+  "all",
+  "ai",
+  "dev",
+  "cloud",
+  "security",
+  "infrastructure",
+  "tools",
+];
+
+function News({}: Props) {
+  const [selectedCategory, setSelectedCategory] = useState("all");
+  const { setTheme } = useTheme();
+  const [skip, setSkip] = useState(0);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <div className="min-h-dvh">
+      <main className="m-auto flex h-full w-10/12 max-w-7xl min-w-4xl flex-col items-center justify-center gap-4 pb-8">
+        <section className="flex w-full flex-col">
+          <div className="flex items-center justify-between py-4">
+            <div className="flex items-center gap-2">
+              <div className="p-4 text-5xl font-semibold">TL;DR</div>
+              <div className="flex flex-col text-xs">
+                <span>Tech News</span>
+                <span>Without the noise.</span>
+              </div>
+            </div>
+            <Field className="w-xl" orientation="horizontal">
+              <Input id="input-search" placeholder="Search..." type="search" />
+              <Button>Search</Button>
+            </Field>
+            <div className="flex items-center gap-4">
+              <Switch
+                id="theme-switch"
+                onCheckedChange={() =>
+                  setTheme((prev) => (prev === "dark" ? "light" : "dark"))
+                }
+              />
+              <Avatar>
+                <AvatarImage src="https://github.com/shadcn.png" />
+                <AvatarFallback>CN</AvatarFallback>
+              </Avatar>
+            </div>
+          </div>
+          <div className="flex bg-zinc-700 px-12">
+            {CATEGORIES.map((category) => (
+              <Button
+                key={category}
+                variant="ghost"
+                className={`rounded-none border-0 border-b-2 p-4 text-zinc-300/70 hover:text-zinc-100 ${category === "ai" ? "uppercase" : "capitalize"} ${selectedCategory === category ? "border-zinc-100 text-zinc-100" : "border-transparent"}`}
+                onClick={() => setSelectedCategory(category)}
+              >
+                {category}
+              </Button>
+            ))}
+          </div>
+        </section>
+        <section className="flex w-full flex-1 flex-col">
+          <Card>
+            <CardHeader>
+              <Avatar className="mr-4 h-12 w-12">
+                <AvatarImage src="https://github.com/shadcn.png" />
+                <AvatarFallback>CN</AvatarFallback>
+              </Avatar>
+              Good Morning, User
+            </CardHeader>
+            <CardContent>
+              We will fetch and display news articles based on the selected
+              category. Stay tuned for updates!
+            </CardContent>
+          </Card>
+        </section>
+
+        <div className="w-full">Latest News</div>
+
+        <section className="flex w-full flex-1 flex-col">
+          <ArticleCard selectedCategory={selectedCategory} skip={skip} />
+        </section>
+
+        {/* autoplay pagination for articles once this component loads */}
+        <div className="py-4 text-center">
+          <Button
+            onClick={() => setSkip((prev) => prev + 10)}
+            variant="outline"
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            Load More
+          </Button>
         </div>
       </main>
     </div>
   );
 }
+
+export default News;

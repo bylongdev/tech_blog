@@ -1,0 +1,40 @@
+#!/bin/sh
+# Reject staged files and credential patterns that should stay out of Git.
+
+status=0
+git diff --cached --quiet --diff-filter=ACMRT -- \
+    ':(glob)**/.env' ':(glob)**/.env.*' ':(glob)**/.env*.local' \
+    ':(exclude,glob)**/.env.example' \
+    ':(glob)**/*.pem' ':(glob)**/*.key' ':(glob)**/*.p12' ':(glob)**/*.pfx' || status=$?
+
+if [ "$status" -eq 1 ]; then
+    printf '%s\n' 'Commit blocked: unstage environment files or private key containers.' >&2
+    exit 1
+fi
+
+if [ "$status" -ne 0 ]; then
+    printf '%s\n' 'Commit blocked: Git could not inspect the staged paths.' >&2
+    exit "$status"
+fi
+
+gitleaks_path=$(command -v gitleaks)
+
+# Git for Windows may inherit an older PATH from an already-running app.
+if [ -z "$gitleaks_path" ] && [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath >/dev/null 2>&1; then
+    winget_path=$(cygpath -u "$LOCALAPPDATA/Microsoft/WinGet")
+    if [ -n "$winget_path" ]; then
+        for candidate in "$winget_path/Links/gitleaks.exe" "$winget_path/Packages"/Gitleaks.Gitleaks_*/gitleaks.exe; do
+            if [ -x "$candidate" ]; then
+                gitleaks_path=$candidate
+                break
+            fi
+        done
+    fi
+fi
+
+if [ -z "$gitleaks_path" ]; then
+    printf '%s\n' 'Commit blocked: install Gitleaks and make gitleaks available on PATH.' >&2
+    exit 1
+fi
+
+exec "$gitleaks_path" git --pre-commit --staged --redact=100 --no-banner

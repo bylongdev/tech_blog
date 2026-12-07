@@ -1,46 +1,43 @@
+/** Records source-level ingestion counts and safe failure details. */
 import { prisma } from "@techblog/database/src/client.js";
-import type { FetchLogDto } from "@techblog/shared/";
+
+type FetchLog = Awaited<ReturnType<typeof prisma.fetchLog.create>>;
 
 export class FetchLogService {
-	async start(sourceId: string) {
-		// Create a new fetch log entry with status "RUNNING"
-		const fetchLogData: FetchLogDto = {
-			sourceId,
-			status: "RUNNING",
-			startedAt: new Date(),
-			createdAt: new Date(),
-		};
-
-		return prisma.fetchLog.create({
-			data: fetchLogData,
-		});
+	/** Creates an active fetch log.
+	 * @param sourceId - Source being processed.
+	 * @returns The starting log record.
+	 */
+	async start(sourceId: string): Promise<FetchLog> {
+		return prisma.fetchLog.create({ data: { sourceId, status: "RUNNING", startedAt: new Date() } });
 	}
-
-	// Update the fetch log entry to "SUCCESS" with items found and processed counts
-	async success(
-		fetchLogId: string,
-		data: { itemsFound: number; itemsProcessed: number },
-	) {
+	/** Records a completed fetch and distinguishes clean runs from runs with rejected items.
+	 * @param id - Fetch log ID.
+	 * @param counts - Entries considered and new records stored.
+	 * @param reason - Optional safe explanation for a partial outcome.
+	 * @returns The updated log record.
+	 */
+	async finish(id: string, counts: { itemsFound: number; itemsProcessed: number }, reason?: string): Promise<FetchLog> {
 		return prisma.fetchLog.update({
-			where: { id: fetchLogId },
+			where: { id },
 			data: {
-				status: "SUCCESS",
+				status: reason ? "PARTIAL" : "SUCCESS",
 				finishedAt: new Date(),
-				itemsFound: data.itemsFound,
-				itemsProcessed: data.itemsProcessed,
+				...counts,
+				errorMessage: reason ?? null,
 			},
 		});
 	}
 
-	// Update the fetch log entry to "FAILED" with an error message
-	async failed(fetchLogId: string, error: unknown) {
+	/** Records a source-level failure.
+	 * @param id - Fetch log ID.
+	 * @param reason - Safe description of the failed stage.
+	 * @returns The updated log record.
+	 */
+	async failed(id: string, reason: string): Promise<FetchLog> {
 		return prisma.fetchLog.update({
-			where: { id: fetchLogId },
-			data: {
-				status: "FAILED",
-				finishedAt: new Date(),
-				errorMessage: typeof error === "string" ? error : JSON.stringify(error),
-			},
+			where: { id },
+			data: { status: "FAILED", finishedAt: new Date(), errorMessage: reason },
 		});
 	}
 }

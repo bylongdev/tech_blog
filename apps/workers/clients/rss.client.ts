@@ -1,12 +1,9 @@
-// clients/rss.client.ts
+/** Configures the shared RSS feed parser. */
 import Parser from "rss-parser";
-import https from "https";
 
 const parserClient = new Parser({
-	requestOptions: {
-		agent: new https.Agent({
-			keepAlive: false,
-		}),
+	customFields: {
+		item: [["content:summary", "publisherSummary"], ["author", "publisherAuthor"]],
 	},
 });
 
