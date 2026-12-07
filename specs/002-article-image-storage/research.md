@@ -2,7 +2,7 @@
 
 ## Discover image work after article storage
 
-**Decision** — Use a separate image worker process in the current `apps/workers` workspace. Scan committed `RawArticle` rows by `createdAt` using a stable `ARTICLE_IMAGES_AUTO_FROM` cutoff chosen at first activation. Discover missing article and URL pairs in bounded batches. The owner command registers requests from explicitly selected article IDs, including IDs older than the cutoff.
+**Decision** — Use a separate image worker process in the current `apps/workers` workspace. Scan committed `RawArticle` rows by `createdAt` using a stable `ARTICLE_IMAGES_AUTO_FROM` cutoff. At first enablement, capture the cutoff between RSS cycles after pre-enable writes finish. Discover missing article and URL pairs in bounded batches. The owner command registers requests from explicitly selected article IDs, including IDs older than the cutoff.
 
 **Rationale** — The RSS worker already stores image URLs with each normalized article. Post-save discovery leaves the RSS process free of image dependencies and makes articles saved during an image-worker outage discoverable when it returns. A bounded query for missing pairs avoids advancing a cursor past a row that was invisible during an earlier scan.
 
@@ -10,7 +10,7 @@
 
 ## Persist one attempt policy
 
-**Decision** — `ArticleImage` records become durable before enqueueing. Use BullMQ for delivery with a deterministic job ID per image and attempt generation. The database owns the retry budget, next eligible attempt, processing lease, and terminal outcome. BullMQ runs one delivery attempt for each dispatched generation. The dispatcher reconciles eligible work after restart or queue loss.
+**Decision** — `ArticleImage` records become durable before enqueueing. Use BullMQ for delivery with a deterministic job ID per image and attempt generation. The database owns the retry budget of two retries, the fixed delay, the processing lease, and the terminal outcome. Claim only the next due generation. BullMQ runs one delivery attempt for each dispatched generation. The dispatcher reconciles eligible work after restart or queue loss.
 
 **Rationale** — BullMQ job IDs deduplicate jobs while their IDs are still present in the queue. PostgreSQL keeps identity and retry state across job removal, Redis interruptions, and process restarts. [BullMQ job IDs](https://docs.bullmq.io/guide/jobs/job-ids)
 

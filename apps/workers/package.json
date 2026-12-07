@@ -5,13 +5,17 @@
 	"scripts": {
 		"dev": "tsx ./index.ts",
 		"queue:listen": "tsx ./queues/queue-listener.ts",
-		"source:register": "tsx ./jobs/register-sources.job.ts"
+		"source:register": "tsx ./jobs/register-sources.job.ts",
+		"images": "tsx ./image-worker.ts",
+		"images:request": "tsx ./jobs/request-article-images.job.ts"
 	},
 	"dependencies": {
 		"@techblog/database": "workspace:*",
 		"@techblog/shared": "workspace:*",
+		"ipaddr.js": "1.9.1",
 		"openai": "^6.42.0",
-		"rss-parser": "^3.13.0"
+		"rss-parser": "^3.13.0",
+		"sharp": "0.34.5"
 	},
 	"devDependencies": {
 		"bullmq": "^5.78.0"

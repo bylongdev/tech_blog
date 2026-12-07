@@ -6,14 +6,14 @@
 
 ## Summary
 
-Run image discovery and downloads in a separate worker process. It reads committed articles, queues one job per image, and stores each validated original in a private Docker volume. PostgreSQL records the association, original URL, relative file key, and processing state. New articles are picked up automatically after an explicit enablement cutoff. The owner can request one or more existing articles by ID.
+Run image discovery and downloads in a separate worker process. It waits for RSS fetching, normalization, and the article commit, then discovers stored image URLs. PostgreSQL records the association, original URL, relative file key, and processing state. New articles are picked up automatically after a one-time enablement cutoff. The owner can request one or more existing articles by ID.
 
 ## Technical Context
 
 | Area | Design |
 | --- | --- |
 | Runtime | Existing Node.js 22 worker image, TypeScript ESM, and pnpm workspace |
-| Dependencies | Prisma and PostgreSQL for durable state, BullMQ and Redis for delivery, Node HTTP(S) for downloads, and `sharp` for raster validation |
+| Dependencies | Prisma and PostgreSQL for durable state, BullMQ and Redis for delivery, Node HTTP(S) and `ipaddr.js` for validated destinations, and `sharp` for raster validation |
 | File storage | Private named Docker volume `article_images` with files addressed by relative keys |
 | Workload | Initial defaults of two concurrent downloads, a 30-second network deadline per attempt, and 10 MiB per image. See the [operating contract](contracts/image-worker.md) for format and retry limits. |
 | Verification | Controlled fixtures, isolated PostgreSQL and Redis, and a disposable image volume. Keep test work independently reviewable and use the existing toolchain. |

@@ -8,11 +8,11 @@ Run these checks after implementation on isolated PostgreSQL and Redis instances
 
 | Coverage | Expected evidence |
 | --- | --- |
-| Eligibility | Newly saved articles get image work. An explicitly requested older article gets work and its unrequested peer remains untouched. An article without URLs initiates zero requests. |
+| Eligibility | An article generates zero image requests before its normalized row commits. An eligible new article gets image work after commit. An explicitly requested older article gets work and its unrequested peer remains untouched. An article without URLs initiates zero requests. |
 | Isolation | An article is saved while an image response remains held open. Stop the image worker and confirm that article ingestion continues. Start it again and confirm that eligible newly committed articles are discovered. |
-| Deduplication and retry | Repeated and concurrent deliveries leave one row and one file for the pair. A transient error can recover. A continuously failing image becomes `FAILED` after three attempts under default settings. Other images remain available. |
-| Input rejection | An unsafe destination, invalid or truncated raster, unsupported format, over-limit stream, or over-limit decoded dimensions produces `REJECTED` with no retrievable image file. |
-| Interrupted publication | Restart after interrupted transfer and after file publication with the database update withheld. A partial file stays unavailable. A complete file is reconciled with its row. |
+| Deduplication and retry | Repeated and concurrent deliveries leave one row and one file for the pair. A temporary error can recover. A continuously failing image has one initial attempt and two retries at fixed 30-second intervals after failures, then becomes `FAILED`. An early or stale job consumes zero attempts. Other images remain available. |
+| Input rejection | An unsafe destination, invalid or truncated raster, unsupported format, over-limit stream, or over-limit decoded dimensions produces `REJECTED` with no retrievable image file. The fixture transport receives only the validated address for each hop. A redirect to a blocked address makes no request to that address. |
+| Interrupted publication | Restart after interrupted transfer and after file publication with the database update withheld. A partial file stays unavailable. A complete file is reconciled with its row. An invalid canonical file is reported as rejected and has no stored reference. |
 | Persistent file storage | Restart the Compose image worker without replacing its volume. Stored files remain retrievable by relative key, and an article with multiple successful images retains each one. |
 
 Record verification results for review alongside the implementation. Keep test changes independently reviewable on the implementation branch.

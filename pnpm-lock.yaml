@@ -155,12 +155,18 @@ importers:
       '@techblog/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      ipaddr.js:
+        specifier: 1.9.1
+        version: 1.9.1
       openai:
         specifier: ^6.42.0
         version: 6.42.0(zod@4.4.3)
       rss-parser:
         specifier: ^3.13.0
         version: 3.13.0
+      sharp:
+        specifier: 0.34.5
+        version: 0.34.5
     devDependencies:
       bullmq:
         specifier: ^5.78.0

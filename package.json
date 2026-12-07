@@ -13,6 +13,8 @@
 		"wk:dev": "pnpm --filter @techblog/worker dev",
 		"wk:queue:listen": "pnpm --filter @techblog/worker queue:listen",
 		"wk:source:register": "pnpm --filter @techblog/worker source:register",
+		"wk:images": "pnpm --filter @techblog/worker images",
+		"wk:images:request": "pnpm --filter @techblog/worker images:request",
 		"db:studio": "pnpm --filter @techblog/database prisma studio",
 		"db:generate": "pnpm --filter @techblog/database prisma generate",
 		"db:migrate": "pnpm --filter @techblog/database prisma migrate dev",

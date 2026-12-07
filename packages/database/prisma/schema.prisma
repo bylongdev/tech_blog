@@ -50,12 +50,45 @@ model RawArticle {
   source    Source   @relation(fields: [sourceId], references: [id])
 
   articleCandidate ArticleCandidate?
+  articleImages    ArticleImage[]
 
   @@unique([sourceId, ingestionIdentity])
   @@index([sourceId, link])
   @@index([sourceId])
   @@index([publishedAt])
   @@index([hash])
+  @@index([createdAt, id])
+}
+
+model ArticleImage {
+  id             String             @id @default(cuid())
+  rawArticleId   String
+  rawArticle     RawArticle         @relation(fields: [rawArticleId], references: [id], onDelete: Restrict)
+  originalUrl    String
+  status         ArticleImageStatus @default(PENDING)
+  storageKey     String?
+  mediaType      String?
+  sizeBytes      Int?
+  storedAt       DateTime?
+  attemptCount   Int                @default(0)
+  nextAttemptAt  DateTime           @default(now())
+  claimToken     String?
+  leaseExpiresAt DateTime?
+  lastErrorCode  String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([rawArticleId, originalUrl])
+  @@index([status, nextAttemptAt, id])
+  @@index([status, leaseExpiresAt, id])
+}
+
+enum ArticleImageStatus {
+  PENDING
+  PROCESSING
+  STORED
+  FAILED
+  REJECTED
 }
 
 model ArticleCandidate {

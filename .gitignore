@@ -15,6 +15,7 @@ node_modules/
 # production
 /build
 /postgres-backup.sql
+/.article-images/
 
 # misc
 .DS_Store

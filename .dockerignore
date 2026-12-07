@@ -10,3 +10,5 @@ node_modules
 !.env.example
 *.log
 *.tsbuildinfo
+.article-images/
+postgres-backup.sql

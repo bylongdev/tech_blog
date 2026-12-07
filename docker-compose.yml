@@ -1,8 +1,8 @@
 x-app-environment: &app-environment
-  DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
+  DATABASE_URL: &app-database-url postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
   REDIS_HOST: redis
   REDIS_PORT: "6379"
-  REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+  REDIS_PASSWORD: &app-redis-password ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
 
 services:
@@ -147,6 +147,32 @@ services:
   #     retries: 12
   #     start_period: 20s
 
+  image-worker:
+    profiles: [article-images]
+    image: techblog-worker:local
+    build:
+      context: .
+      dockerfile: apps/workers/Dockerfile
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 45s
+    environment:
+      DATABASE_URL: *app-database-url
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: *app-redis-password
+      ARTICLE_IMAGES_AUTO_FROM: ${ARTICLE_IMAGES_AUTO_FROM:-}
+      ARTICLE_IMAGES_STORAGE_DIR: /var/lib/techblog/article-images
+    command: ["pnpm", "wk:images"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - article_images:/var/lib/techblog/article-images
+
 volumes:
   postgres_data:
   redis_data:
+  article_images:

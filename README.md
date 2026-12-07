@@ -62,6 +62,14 @@ For host-based development, install dependencies with `pnpm install`, configure 
 
 Set `WORKER_AI_ENABLED=false` for RSS-only ingestion. The worker stores standardized articles in PostgreSQL with `OPENAI_API_KEY` unset and skips AI queues and candidate requeueing. The default `true` keeps metadata extraction enabled. The first ingestion cycle starts with the worker. Each following cycle starts five minutes after the previous worker cycle ends.
 
+### Download article images in the background
+
+Apply database migrations before starting the image worker. At first enablement, set `ARTICLE_IMAGES_AUTO_FROM` to a UTC timestamp between completed RSS cycles after existing article writes finish. Keep that timestamp across restarts. Start the optional image service with `docker compose --profile article-images up -d --build image-worker`. Its private `article_images` volume holds the files. For host-based development, set `ARTICLE_IMAGES_STORAGE_DIR` to an absolute private directory and start `pnpm wk:images`.
+
+Newly saved articles are discovered after their database transactions commit. For older articles, run `pnpm wk:images:request <article-id> [<article-id> ...]`. This database-only command registers selected image work. The `article-images` queue delivers due work to the independent image worker, which records outcomes in `ArticleImage`. An image request can fail without delaying RSS ingestion. Temporary errors are retried twice with a 30-second delay.
+
+Use [the image verification guide](specs/002-article-image-storage/quickstart.md) with disposable dependencies before rollout.
+
 ### Protect staged changes
 
 Gitleaks is required for every commit. Set up the pre-commit hook in each new clone before making the first commit.
