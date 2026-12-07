@@ -1,3 +1,4 @@
+/** Persists extracted article metadata and updates candidate status. */
 import { MetaDataExtractingAgent } from "../../agents/extracting/meta-data-extracting.agent.js";
 import { prisma } from "@techblog/database/src/client.js";
 import type { MetadataArticleDTO } from "@techblog/shared";
@@ -7,7 +8,12 @@ class MetaDataExtractingService extends MetaDataExtractingAgent {
 		super();
 	}
 
-	async updateCandidate(candidateId: string, data: MetadataArticleDTO) {
+	/** Saves the extracted metadata, summary, and TL;DR in one update.
+	 * @param candidateId - Candidate receiving the extraction result.
+	 * @param data - Structured metadata returned by the extraction agent.
+	 * @returns A promise that resolves when the candidate is updated.
+	 */
+	async updateCandidate(candidateId: string, data: MetadataArticleDTO): Promise<void> {
 		if (!data) {
 			throw new Error("No data provided for candidate update.");
 		}
@@ -33,6 +39,7 @@ class MetaDataExtractingService extends MetaDataExtractingAgent {
 				products: data.products || [],
 				event: data.event || null,
 				summary: data.summary || null,
+				tldr: data.tldr,
 			},
 		});
 
