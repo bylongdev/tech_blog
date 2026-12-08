@@ -1,11 +1,32 @@
 /** Persists extracted article metadata and updates candidate status. */
 import { MetaDataExtractingAgent } from "../../agents/extracting/meta-data-extracting.agent.js";
 import { prisma } from "@techblog/database/src/client.js";
-import type { MetadataArticleDTO } from "@techblog/shared";
+import { SummarySourceService, type SummarySourceCandidate } from "@techblog/database/src/services/summary-source.service.js";
+import type { MetadataArticleDTO, BodyRejectionReason } from "@techblog/shared";
 
 class MetaDataExtractingService extends MetaDataExtractingAgent {
-	constructor() {
+	/** Wires the database-owned source and rejection lifecycle.
+	 * @param sources - Committed-source/rejection collaborator.
+	 */
+	constructor(private readonly sources = new SummarySourceService()) {
 		super();
+	}
+
+	/** Retrieves the current candidate and its committed article source.
+	 * @param candidateId - Candidate carried by the extraction delivery.
+	 * @returns Narrow source projection and current processing state.
+	 */
+	async getSource(candidateId: string): Promise<SummarySourceCandidate> {
+		return this.sources.getForCandidate(candidateId);
+	}
+
+	/** Delegates terminal rejection without placing new database logic in the worker.
+	 * @param candidateId - Invalid candidate.
+	 * @param reason - Shared body rejection code.
+	 * @returns The durable or already-terminal candidate state.
+	 */
+	async rejectSource(candidateId: string, reason: BodyRejectionReason): Promise<SummarySourceCandidate> {
+		return this.sources.reject(candidateId, reason);
 	}
 
 	/** Saves the extracted metadata, summary, and TL;DR in one update.
@@ -18,19 +39,8 @@ class MetaDataExtractingService extends MetaDataExtractingAgent {
 			throw new Error("No data provided for candidate update.");
 		}
 
-		// Update the candidate in the database using Prisma
-
-		if (!data) {
-			throw new Error("No data provided for candidate update.");
-		}
-
-		console.log(
-			`Updating candidate ${candidateId} with data: ${JSON.stringify(data, null, 2)}`,
-		);
-
-		// Update the candidate in the database using Prisma
-		await prisma.articleCandidate.update({
-			where: { id: candidateId },
+		const updated = await prisma.articleCandidate.updateMany({
+			where: { id: candidateId, status: { in: ["QUEUED", "FAILED"] } },
 			data: {
 				category: data.category || null,
 				subCategory: data.subCategory || null,
@@ -42,11 +52,16 @@ class MetaDataExtractingService extends MetaDataExtractingAgent {
 				tldr: data.tldr,
 			},
 		});
+		if (updated.count !== 1) throw new Error(`Candidate ${candidateId} is no longer eligible for metadata persistence.`);
 
 		console.log(`Candidate ${candidateId} updated successfully.`);
 	}
 
-	async updateStatus(candidateId: string) {
+	/** Marks successful extraction only while its candidate remains eligible.
+	 * @param candidateId - Candidate whose output was successfully persisted.
+	 * @returns Completion of the conditional successful transition.
+	 */
+	async updateStatus(candidateId: string): Promise<void> {
 		if (!candidateId) {
 			throw new Error("Candidate ID is required to update status.");
 		}
@@ -54,10 +69,11 @@ class MetaDataExtractingService extends MetaDataExtractingAgent {
 		console.log(`Updating status for candidate ${candidateId}.`);
 
 		// Update the candidate status to "EXTRACTED" after successful metadata extraction
-		await prisma.articleCandidate.update({
-			where: { id: candidateId },
+		const updated = await prisma.articleCandidate.updateMany({
+			where: { id: candidateId, status: { in: ["QUEUED", "FAILED"] } },
 			data: { status: "EXTRACTED" },
 		});
+		if (updated.count !== 1) throw new Error(`Candidate ${candidateId} is no longer eligible for extraction completion.`);
 
 		console.log(`Candidate status updated to "EXTRACTED".`);
 	}

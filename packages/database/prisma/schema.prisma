@@ -119,6 +119,8 @@ model ArticleCandidate {
   group   ArticleGroup? @relation(fields: [groupId], references: [id])
 
   status CandidateStatus @default(QUEUED)
+  rejectionReason String?
+  rejectedAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -204,6 +206,7 @@ enum CandidateStatus {
   GROUPED
   PROCESSED
   FAILED
+  REJECTED
 }
 
 enum UserRole {

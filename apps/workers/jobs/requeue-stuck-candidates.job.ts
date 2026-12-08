@@ -1,4 +1,5 @@
-import { prisma } from "@techblog/database/src/client.js";
+/** Reconciles eligible extraction work without reviving terminal or completed candidates. */
+import { SummarySourceService } from "@techblog/database/src/services/summary-source.service.js";
 import { QueueProducer } from "../queues/producer.queue.js";
 
 // A candidate is only "stuck" if it hasn't been touched recently - this avoids
@@ -16,17 +17,12 @@ const GRACE_PERIOD_MS = 2 * 60 * 1000; // 2 minutes
  * This only covers the extracting stage (raw article -> metadata extraction),
  * which is where candidates are created via RawArticleService.bulkSave.
  */
-async function requeueStuckCandidates() {
-	const candidates = await prisma.articleCandidate.findMany({
-		where: {
-			status: { in: ["QUEUED", "FAILED"] },
-			updatedAt: { lte: new Date(Date.now() - GRACE_PERIOD_MS) },
-		},
-		select: {
-			id: true,
-			rawArticle: { select: { content: true } },
-		},
-	});
+/** Repairs old eligible handoffs through database-owned conditional state operations.
+ * @param sources - Source/recovery lifecycle collaborator.
+ * @returns Completion of reconciliation and producer cleanup.
+ */
+async function requeueStuckCandidates(sources = new SummarySourceService()): Promise<void> {
+	const candidates = await sources.getRecoverable(new Date(Date.now() - GRACE_PERIOD_MS));
 
 	if (!candidates.length) {
 		return;
@@ -56,16 +52,12 @@ async function requeueStuckCandidates() {
 					jobId,
 				);
 
-				await prisma.articleCandidate.update({
-					where: { id: candidate.id },
-					data: { status: "QUEUED" },
-				});
+				await sources.markQueuedIfEligible(candidate.id);
 
 				console.log(`Re-queued stuck candidate ${candidate.id} (jobId: ${jobId})`);
-			} catch (error) {
+			} catch {
 				console.error(
-					`Failed to re-queue stuck candidate ${candidate.id} (jobId: ${jobId}):`,
-					error,
+					`Failed to re-queue candidate=${candidate.id} stage=queue-handoff.`,
 				);
 			}
 		}

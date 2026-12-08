@@ -5,6 +5,7 @@ import { ContentService } from "../../utils/helpers/clean-text.helper.js";
 import { QueueProducer } from "../../queues/producer.queue.js";
 import { ArticleBodyRejectedError, RawArticlePersistenceService } from "@techblog/database/src/services/raw-article.service.js";
 import type { BodyRejectionReason } from "@techblog/shared";
+import { SummarySourceService } from "@techblog/database/src/services/summary-source.service.js";
 
 type RawArticle = Awaited<ReturnType<typeof prisma.rawArticle.create>>;
 type SaveCounts = { stored: number; duplicate: number; failed: number; rejected: { position: number; reason: BodyRejectionReason }[] };
@@ -12,8 +13,9 @@ type SaveCounts = { stored: number; duplicate: number; failed: number; rejected:
 export class RawArticleService {
 	/** Wires the database-owned insertion boundary.
 	 * @param persistence - Required-body and identity persistence collaborator.
+	 * @param summarySources - Conditional handoff-state collaborator.
 	 */
-	constructor(private readonly persistence = new RawArticlePersistenceService()) {}
+	constructor(private readonly persistence = new RawArticlePersistenceService(), private readonly summarySources = new SummarySourceService()) {}
 
 	/** Saves standardized articles and counts each persistence outcome.
 	 * @param articles - Articles in feed order.
@@ -86,10 +88,7 @@ export class RawArticleService {
 				rawArticleId: candidate.id,
 				content: article.content || "",
 			}, `extract-${candidate.id}`);
-			await prisma.articleCandidate.update({
-				where: { id: candidate.id },
-				data: { status: "QUEUED" },
-			});
+			await this.summarySources.markQueuedIfEligible(candidate.id);
 		} finally {
 			await producer.close();
 		}

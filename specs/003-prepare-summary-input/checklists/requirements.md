@@ -33,6 +33,6 @@
 
 ## Notes
 
-- The six acceptance scenarios cover the three source choices, body precedence, and fallbacks when cleaning leaves no usable text.
-- The scenarios verify that limited source material is identifiable, that the title-only result contains no additional claims, and that the publisher link is retained.
+- Revised on 2026-12-08: the nine acceptance scenarios cover verified body preparation, explicit unusable/unverified-body rejection, and durable rejection/recovery behavior. Description/title substitution is removed.
+- The scenarios verify exact title/link/body preservation for ready inputs, zero AI calls or generated output for rejected body, safe logs, and independent valid-job progress. The required-body ingestion revision is an explicit prerequisite.
 - This review validates the written specification. Implementation must be checked against the acceptance scenarios separately.
