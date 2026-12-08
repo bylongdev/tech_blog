@@ -28,7 +28,7 @@ async function requeueStuckCandidates(sources = new SummarySourceService()): Pro
 		return;
 	}
 
-	const queueProducer = new QueueProducer("extracting");
+	let queueProducer = new QueueProducer("extracting", true);
 
 	try {
 		for (const candidate of candidates) {
@@ -43,22 +43,27 @@ async function requeueStuckCandidates(sources = new SummarySourceService()): Pro
 					continue;
 				}
 
-				await queueProducer.add(
-					"meta_extracting",
-					{
-						rawArticleId: candidate.id,
-						content: candidate.rawArticle?.content || "",
-					},
-					jobId,
-				);
-
-				await sources.markQueuedIfEligible(candidate.id);
+				const recovered = await sources.recoverIfEligible(candidate.id, async (): Promise<void> => {
+					await queueProducer.add(
+						"meta_extracting",
+						{
+							rawArticleId: candidate.id,
+							content: candidate.rawArticle?.content || "",
+						},
+						jobId,
+					);
+				});
+				if (!recovered) continue;
 
 				console.log(`Re-queued stuck candidate ${candidate.id} (jobId: ${jobId})`);
 			} catch {
 				console.error(
 					`Failed to re-queue candidate=${candidate.id} stage=queue-handoff.`,
 				);
+				// Failed recovery publication disconnects to cancel deferred Redis commands.
+				// Give independent candidates a fresh connection instead of reusing it.
+				await queueProducer.close();
+				queueProducer = new QueueProducer("extracting", true);
 			}
 		}
 	} finally {

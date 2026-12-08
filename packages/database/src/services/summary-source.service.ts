@@ -8,9 +8,14 @@ const SOURCE_SELECTION = {
 	rawArticle: { select: { id: true, sourceId: true, title: true, link: true, content: true, bodySource: true } },
 } satisfies Prisma.ArticleCandidateSelect;
 const BODY_REASONS: ReadonlySet<string> = new Set(["MISSING_BODY", "UNVERIFIED_BODY", "EMPTY_BODY", "NAVIGATION_ONLY_BODY"]);
+// Recovery's fail-fast Redis command deadline is shorter than this lock lifetime.
+const RECOVERY_TRANSACTION_TIMEOUT_MS = 30_000;
+const RECOVERY_LOCK_TIMEOUT_MS = 5_000;
+// Reserve two five-second Redis attempts (including a NOSCRIPT reload) plus rollback margin.
+const RECOVERY_HANDOFF_RESERVE_MS = 15_000;
 
 export type SummarySourceCandidate = Prisma.ArticleCandidateGetPayload<{ select: typeof SOURCE_SELECTION }>;
-type SummaryDatabase = Pick<typeof prisma, "articleCandidate">;
+type SummaryDatabase = Pick<typeof prisma, "articleCandidate" | "$transaction">;
 type RecoverableCandidate = { id: string; rawArticle: { content: string | null } };
 
 export class SummarySourceService {
@@ -63,6 +68,31 @@ export class SummarySourceService {
 			where: { status: { in: ["QUEUED", "FAILED"] }, updatedAt: { lte: before } },
 			select: { id: true, rawArticle: { select: { content: true } } },
 		});
+	}
+
+	/** Publishes recovery work while serializing against rejection/completion writes.
+	 * @param candidateId - Candidate selected by an earlier recovery scan.
+	 * @param publish - Fail-fast queue operation, called only under the eligible row lock.
+	 * @returns Whether eligible work was published and its queued state committed.
+	 * @throws When the transaction or queue handoff fails; database changes roll back.
+	 */
+	async recoverIfEligible(candidateId: string, publish: () => Promise<void>): Promise<boolean> {
+		const startedAt = performance.now();
+		return this.database.$transaction(async (tx): Promise<boolean> => {
+			await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${RECOVERY_LOCK_TIMEOUT_MS}ms`}, true)`;
+			// SQL UPDATEs in rejection/completion acquire this same row lock automatically.
+			const rows = await tx.$queryRaw<{ id: string; status: string }[]>`
+				SELECT id, status FROM "ArticleCandidate" WHERE id = ${candidateId} FOR UPDATE`;
+			const candidate = rows[0];
+			if (!candidate) throw new Error(`Recovery candidate ${candidateId} was not found.`);
+			if (candidate.status !== "QUEUED" && candidate.status !== "FAILED") return false;
+			if (performance.now() - startedAt >= RECOVERY_TRANSACTION_TIMEOUT_MS - RECOVERY_HANDOFF_RESERVE_MS) {
+				throw new Error(`Recovery deadline exhausted for candidate ${candidateId}.`);
+			}
+			await publish();
+			await tx.articleCandidate.update({ where: { id: candidateId }, data: { status: "QUEUED" } });
+			return true;
+		}, { timeout: RECOVERY_TRANSACTION_TIMEOUT_MS });
 	}
 
 	/** Marks a handoff queued only while the candidate is still eligible.
