@@ -1,16 +1,11 @@
 /** Fetches RSS feeds and converts publisher entries into standardized articles. */
-import type { CreateRawArticleDto } from "@techblog/shared";
-import type { Item } from "rss-parser";
-import parserClient from "../clients/rss.client.js";
+import { normalizeArticleBody, validateArticleBody, type CreateRawArticleDto } from "@techblog/shared";
+import parserClient, { type PublisherRssItem } from "../clients/rss.client.js";
 import type { FetchResult, IFetcher } from "./IFetcher.js";
 
 const MAX_ENTRIES_PER_FEED = 20;
 
-type RssItem = Item & {
-	"content:encoded"?: string;
-	publisherSummary?: string;
-	publisherAuthor?: string;
-};
+type RssItem = PublisherRssItem;
 
 /** Extracts plain text from an optional RSS field.
  * @param value - Publisher-provided text or markup.
@@ -81,7 +76,7 @@ export class Fetcher implements IFetcher {
 				result.rejected.push({ position: index + 1, reason: article });
 				continue;
 			}
-			result.articles.push(article);
+			result.articles.push({ ...article, feedPosition: index + 1 });
 		}
 		return result;
 	}
@@ -98,8 +93,13 @@ export class Fetcher implements IFetcher {
 		if (!link) return "missing usable original URL";
 
 		const guid = typeof item.guid === "string" && item.guid.trim() ? item.guid : undefined;
-		const content = cleanText(item["content:encoded"]) ?? cleanText(item.content) ?? cleanText(item.contentSnippet);
-		const summary = cleanText(item.publisherSummary) ?? cleanText(item.summary);
+		if (typeof item.publisherBody !== "string") {
+			return item.publisherBody !== undefined || cleanText(item.content) || cleanText(item.contentSnippet)
+				? "UNVERIFIED_BODY" : "MISSING_BODY";
+		}
+		const body = validateArticleBody(normalizeArticleBody(item.publisherBody), item.bodySource);
+		if (!body.valid) return body.reason;
+		const summary = cleanText(item.publisherSummary) ?? cleanText(item.publisherDescription) ?? cleanText(item.summary);
 		const author = cleanText(item.creator) ?? cleanText(item.publisherAuthor);
 		const publishedAt = item.isoDate || item.pubDate;
 		const date = typeof publishedAt === "string" ? new Date(publishedAt) : undefined;
@@ -111,8 +111,9 @@ export class Fetcher implements IFetcher {
 			ingestionIdentity: guid ? `guid:${guid}` : `url:${link}`,
 			imageUrl: getImages(item),
 			fetchedAt,
+			content: body.body,
+			bodySource: body.bodySource,
 			...(guid ? { guid } : {}),
-			...(content ? { content } : {}),
 			...(summary ? { summary } : {}),
 			...(author ? { author } : {}),
 			...(date && Number.isFinite(date.getTime()) ? { publishedAt: date } : {}),

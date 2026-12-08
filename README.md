@@ -62,6 +62,10 @@ For host-based development, install dependencies with `pnpm install`, configure 
 
 Set `WORKER_AI_ENABLED=false` for RSS-only ingestion. The worker stores standardized articles in PostgreSQL with `OPENAI_API_KEY` unset and skips AI queues and candidate requeueing. The default `true` keeps metadata extraction enabled. The first ingestion cycle starts with the worker. Each following cycle starts five minutes after the previous worker cycle ends.
 
+Every new article requires a usable publisher body and its verified origin: RSS `content:encoded` or native Atom `content`. RSS description, Atom summary, snippets, and title do not replace body. Ingestion cleans publisher markup once, rejects missing/unverified/empty/navigation-only bodies before storing a `RawArticle` or creating candidate/AI work, and records safe rejection codes with source and entry position. Valid siblings and independent sources continue. A fetched batch with rejected entries is `PARTIAL`, even when no articles are stored; an empty feed remains `SUCCESS`.
+
+Apply the forward body-origin migration before running the revised worker and regenerate the Prisma client for host development. Existing rows retain their content and a null `bodySource` unless independently verified; the migration does not guess provenance or delete historical data. Use the [required-body ingestion checks](specs/001-rss-ingestion/quickstart.md) against disposable dependencies before rollout.
+
 ### Download article images in the background
 
 Apply database migrations before starting the image worker. At first enablement, set `ARTICLE_IMAGES_AUTO_FROM` to a UTC timestamp between completed RSS cycles after existing article writes finish. Keep that timestamp across restarts. Start the optional image service with `docker compose --profile article-images up -d --build image-worker`. Its private `article_images` volume holds the files. For host-based development, set `ARTICLE_IMAGES_STORAGE_DIR` to an absolute private directory and start `pnpm wk:images`.

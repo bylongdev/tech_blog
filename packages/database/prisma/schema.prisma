@@ -38,6 +38,7 @@ model RawArticle {
   ingestionIdentity String
   summary     String?
   content     String?
+  bodySource  ArticleBodySource?
   rawHtml     String?
   author      String?
   imageUrl    String[]
@@ -81,6 +82,11 @@ model ArticleImage {
   @@unique([rawArticleId, originalUrl])
   @@index([status, nextAttemptAt, id])
   @@index([status, leaseExpiresAt, id])
+}
+
+enum ArticleBodySource {
+  RSS_CONTENT_ENCODED
+  ATOM_CONTENT
 }
 
 enum ArticleImageStatus {

@@ -3,23 +3,34 @@ import { prisma } from "@techblog/database/src/client.js";
 import type { CandidateArticleDTO, CreateRawArticleDto } from "@techblog/shared";
 import { ContentService } from "../../utils/helpers/clean-text.helper.js";
 import { QueueProducer } from "../../queues/producer.queue.js";
+import { ArticleBodyRejectedError, RawArticlePersistenceService } from "@techblog/database/src/services/raw-article.service.js";
+import type { BodyRejectionReason } from "@techblog/shared";
 
 type RawArticle = Awaited<ReturnType<typeof prisma.rawArticle.create>>;
-type SaveCounts = { stored: number; duplicate: number; failed: number };
+type SaveCounts = { stored: number; duplicate: number; failed: number; rejected: { position: number; reason: BodyRejectionReason }[] };
 
 export class RawArticleService {
+	/** Wires the database-owned insertion boundary.
+	 * @param persistence - Required-body and identity persistence collaborator.
+	 */
+	constructor(private readonly persistence = new RawArticlePersistenceService()) {}
+
 	/** Saves standardized articles and counts each persistence outcome.
 	 * @param articles - Articles in feed order.
 	 * @param aiEnabled - Whether to queue extraction for newly stored articles.
 	 * @returns Counts of stored, repeated, and failed articles.
 	 */
 	async bulkSave(articles: CreateRawArticleDto[], aiEnabled: boolean): Promise<SaveCounts> {
-		const counts: SaveCounts = { stored: 0, duplicate: 0, failed: 0 };
-		for (const article of articles) {
+		const counts: SaveCounts = { stored: 0, duplicate: 0, failed: 0, rejected: [] };
+		for (const [index, article] of articles.entries()) {
 			let stored: RawArticle | null;
 			try {
 				stored = await this.saveRawArticle(article);
 			} catch (error) {
+				if (error instanceof ArticleBodyRejectedError) {
+					counts.rejected.push({ position: article.feedPosition ?? index + 1, reason: error.reason });
+					continue;
+				}
 				if (this.isIdentityConflict(error)) {
 					counts.duplicate++;
 					continue;
@@ -49,22 +60,7 @@ export class RawArticleService {
 	 * @returns The stored article or null when it is already represented.
 	 */
 	async saveRawArticle(article: CreateRawArticleDto): Promise<RawArticle | null> {
-		const data = this.mapToPrismaData(article);
-		return prisma.$transaction(async (tx): Promise<RawArticle | null> => {
-			// Serialize identity checks within the source, including GUID and URL transitions.
-			await tx.$queryRaw`SELECT id FROM "Source" WHERE id = ${data.sourceId} FOR UPDATE`;
-			const existing = await tx.rawArticle.findFirst({
-				where: {
-					sourceId: data.sourceId,
-					OR: [
-						{ ingestionIdentity: data.ingestionIdentity },
-						data.guid ? { ingestionIdentity: `url:${data.link}` } : { link: data.link },
-					],
-				},
-				select: { id: true },
-			});
-			return existing ? null : tx.rawArticle.create({ data });
-		});
+		return this.persistence.save(article);
 	}
 
 	/** Identifies a uniqueness failure at the specific source identity constraint.
@@ -117,27 +113,6 @@ export class RawArticleService {
 			update: data,
 			create: { rawArticleId: article.rawArticleId, ...data },
 		});
-	}
-
-	/** Maps standardized fields to Prisma's raw article shape.
-	 * @param article - Article supplied by the fetcher.
-	 * @returns Data for a new raw article.
-	 */
-	private mapToPrismaData(article: CreateRawArticleDto): Omit<RawArticle, "id" | "hash" | "createdAt" | "updatedAt"> {
-		return {
-			sourceId: article.sourceId,
-			title: article.title,
-			link: article.link,
-			guid: article.guid ?? null,
-			ingestionIdentity: article.ingestionIdentity,
-			content: article.content ?? null,
-			summary: article.summary ?? null,
-			rawHtml: null,
-			author: article.author ?? null,
-			imageUrl: article.imageUrl,
-			publishedAt: article.publishedAt ?? null,
-			fetchedAt: article.fetchedAt,
-		};
 	}
 
 	/** Builds the metadata candidate input used by the current queue flow.

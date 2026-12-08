@@ -29,10 +29,11 @@ async function fetchSources(aiEnabled: boolean): Promise<void> {
 			const result = await new Fetcher(source.id, url).fetch();
 			failure = "RSS article persistence failed";
 			const counts = await articles.bulkSave(result.articles, aiEnabled);
-			const reasons = result.rejected.map((item) => `Entry ${item.position}: ${item.reason}`);
+			const rejected = [...result.rejected, ...counts.rejected];
+			const reasons = rejected.map((item) => `Entry ${item.position}: ${item.reason}`);
 			if (counts.failed) reasons.push(`${counts.failed} article(s) failed to store`);
 			const partial = reasons.length ? reasons.join("; ") : undefined;
-			console.log(`RSS source ${source.id}: ${result.itemsFound} considered, ${counts.stored} stored, ${counts.duplicate} repeated, ${result.rejected.length} invalid, ${counts.failed} failed.`);
+			console.log(`RSS source ${source.id}: ${result.itemsFound} considered, ${counts.stored} stored, ${counts.duplicate} repeated, ${rejected.length} rejected, ${counts.failed} failed.`);
 			if (partial) console.warn(`RSS source ${source.id}: ${partial}`);
 			if (logId) {
 				try {
