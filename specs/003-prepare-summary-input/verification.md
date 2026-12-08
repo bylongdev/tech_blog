@@ -45,3 +45,48 @@ Additional cross-boundary checks:
 `git diff --check` passed. No generated Prisma files, production fixtures, credentials, or new test framework are included. Checklist markers remain reviewer-owned and were not changed by implementation. Extension hooks are absent (`.specify/extensions.yml` does not exist).
 
 These checks establish the specified admission/preparation/rejection behavior using synthetic fixtures and controlled model outputs. They do not measure real-provider summary quality, certify application-wide confidentiality/integrity/availability, or approve summary display. Historical null-origin rows are retained and rejected when consumed; repair/re-ingestion remains separate work. Deploy migrations 001 then 003 before running the changed workers.
+
+## Convergence follow-up: T018–T019
+
+Date: 2026-12-09. The earlier static/memory probe found an uncovered interleaving: a candidate selected as eligible could finish rejection before recovery's queue lookup, then still be republished. The original post-publication conditional status write protected the database but not the queue.
+
+Recovery now uses database-owned `recoverIfEligible`: acquire the candidate row lock, read current eligibility, publish only eligible work, then commit QUEUED before releasing the lock. Rejection and successful completion updates take the same PostgreSQL row lock. Recovery uses a dedicated fail-fast producer policy with a five-second command/connect deadline, disabled offline buffering/reconnect/resend, and a 30-second transaction deadline. Other producers retain their existing policy. A failed/timed-out publication disconnects its Redis client before rollback releases the lock, cancelling deferred commands; the next independent candidate gets a fresh producer. Diagnostics remain safe and disconnected fail-fast producers finish cleanup locally.
+
+The separate ignored fixture `node_modules/.cache/body-verification/recovery.ts` ran using:
+
+```powershell
+node --import ./node_modules/tsx/dist/loader.mjs node_modules/.cache/body-verification/recovery.ts
+```
+
+All **ten groups passed** against new dedicated PostgreSQL 17 / Redis 7 containers with synthetic data. The existing complete 22-migration chain deployed successfully to the empty fixture database; no schema/migration change was needed for this follow-up.
+
+| Group | Actual observation | Traceability |
+| --- | --- | --- |
+| 1 | Candidate rejected after selection, prior delivery removed before lookup: no replacement job, zero model calls, original reason/time and raw row preserved. | FR-005, US3/AC2, T018 |
+| 2 | Candidate completed after selection: no replacement job and EXTRACTED remains unchanged. | FR-005, FR-007, T018 |
+| 3–4 | With recovery admitted first, real PostgreSQL lock-wait inspection proves rejection/completion block until publication finishes; later recovery does not invoke its publish callback. | FR-005, T018 |
+| 5 | Publication exception rolls back, leaves FAILED, releases the row lock, and produces no queue job; missing candidate is an explicit error. | FR-005, SC-004 |
+| 6 | Injected publication failure emits safe candidate/stage context; an independent valid sibling is still queued. | FR-006, FR-007, SC-004 |
+| 7 | Disconnected recovery producer rejects without offline buffering or resend; no job is created. Default producers retain their previous retry policy. Fail-fast cleanup also completes. | T018, T019 |
+| 8 | A real Redis CLIENT PAUSE WRITE exceeds the five-second command deadline. After rollback and rejection, resuming Redis creates no late replacement job because the failed publisher was disconnected before lock release. | FR-005, SC-003, T018, T019 |
+| 9 | Real BullMQ consumer finishes the valid sibling with exactly one recording-model invocation; rejected repeat makes no extra model call and retains its original rejection time. | SC-003, SC-004 |
+| 10 | Captured diagnostics contain none of the source/model/partial-output/stale-envelope/credential sentinels; outbound AI request count is zero. | FR-006, SC-004 |
+
+Focused strict NodeNext worker checking and `pnpm be:typecheck` passed after the final timeout-cancellation and sibling-reconnection corrections. `git diff --check` passed. The fixture closes listeners/connections and removes its synthetic records. No real provider, production database, or publisher endpoint was used. These results extend the scoped evidence above; they do not establish application-wide CIA certification or summary quality approval.
+
+## Code review follow-up: T020–T021
+
+Date: 2026-12-09. Review identified one additional P2 deadline race. The original 30-second interactive transaction deadline included time waiting on the candidate row lock. With a real 28.5-second lock wait and three-second Redis write pause, the transaction expired with P2028, rejection committed at 30,232 ms, and the successful queue publication completed at 31,581 ms. This was not covered by the prior convergence fixtures.
+
+The fix sets a transaction-local five-second PostgreSQL lock timeout and checks elapsed monotonic time before calling the publisher, reserving at least 15 seconds for Redis attempts and rollback. A busy/slow candidate fails safely before a late handoff; independent recovery continues through the existing safe failure path. No schema change is needed.
+
+Separate ignored fixture commands:
+
+```powershell
+node --import ./node_modules/tsx/dist/loader.mjs node_modules/.cache/body-verification/review-deadline.ts
+node --import ./node_modules/tsx/dist/loader.mjs node_modules/.cache/body-verification/recovery.ts
+```
+
+Both review-regression groups passed against dedicated PostgreSQL/Redis on ports 55474/56384: the real row-lock contention failed in 4,952 ms with zero publish calls and unchanged FAILED state; an injected 16-second delay returning the real locked source row triggered the remaining-budget guard before publication, and subsequent rejection succeeded with no queue job. The complete ten-group recovery fixture also passed again, including terminal/completed interleavings, Redis command-timeout cancellation, a disconnected producer followed by a valid sibling, real consumer completion, preserved reason/time/raw data, safe diagnostics, and zero outbound AI traffic.
+
+Focused strict NodeNext worker compilation, `pnpm be:typecheck`, and `git diff --check` passed after the final fix. The unchanged 22-migration chain applied successfully to the empty review database. No application code was changed for other features, and all review data was synthetic. This review found no other actionable defect within feature 003's specified scope; it does not certify real-provider output quality or application-wide CIA properties.

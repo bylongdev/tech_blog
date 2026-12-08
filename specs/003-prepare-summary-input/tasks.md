@@ -2,7 +2,7 @@
 
 **Input** — [Spec](spec.md), [plan](plan.md), [research](research.md), [data model](data-model.md), [worker contract](contracts/summary-input.md), [verification guide](quickstart.md).
 
-**Revision** — 2026-12-09. This task list replaces the unimplemented description/title fallback design. All 17 tasks are implemented and their targeted checks passed; see [verification evidence](verification.md). Task IDs refer to the revised body-required scope.
+**Revision** — 2026-12-09. This task list replaces the unimplemented description/title fallback design. All 21 tasks, including convergence follow-up T018–T019 and code-review follow-up T020–T021, are implemented and their targeted checks passed; see [verification evidence](verification.md). Task IDs refer to the revised body-required scope.
 
 **Prerequisite** — Complete and verify 001 T014–T021, including body provenance, shared pure validation, persistence rejection, and logs, before integrating/enabling 003. Use separate dedicated branches for the two functions.
 
@@ -97,3 +97,13 @@ pnpm exec tsc --noEmit --ignoreConfig --module nodenext --moduleResolution noden
 ```
 
 Record unrelated pre-existing compiler errors separately; do not broaden scope or declare required checks complete while blocked.
+
+## Phase 7: Convergence
+
+- [X] T018 [HIGH] [F1] Close the stale recovery-selection race in `apps/workers/jobs/requeue-stuck-candidates.job.ts` and `packages/database/src/services/summary-source.service.ts` per FR-005, US3/AC2, and T013 (partial). A candidate can become REJECTED after `getRecoverable` selects it and before `QueueProducer.add` runs; the existing post-enqueue `markQueuedIfEligible` guard preserves database state but cannot prevent the forbidden requeue. Coordinate eligibility and terminal/completed transitions with the recovery handoff so a candidate that has already become terminal is not newly enqueued; keep state decisions database-owned, preserve queue/job/payload identities and independent work, and retain safe operational failure visibility. A second uncoordinated read or the existing post-enqueue guard alone is insufficient.
+- [X] T019 [MEDIUM] [F2] Verify the corrected recovery race with the existing temporary synthetic-fixture workflow and record results in `specs/003-prepare-summary-input/verification.md` per SC-003, SC-004, T014, and T017 (partial). Control the interleaving after eligible selection/before enqueue, complete a REJECTED transition and remove the prior delivery, then assert no new `extract-<candidateId>` job, no model call, unchanged original rejection reason/time and raw row, and continued valid-sibling processing. Include a completed-state interleaving, safe handoff-failure behavior, and relevant strict worker/backend checks after T018. Use disposable PostgreSQL/Redis and blocked real AI traffic; keep verification changes separately reviewable and add no test framework. Depends on T018. The converge probe reproduced the current defect in memory using the actual transpiled recovery function with controlled database/queue collaborators; it did not run a new live-infrastructure acceptance pass.
+
+## Phase 8: Code Review
+
+- [X] T020 [P2] Bound recovery row-lock waiting and refuse publication when the transaction has insufficient remaining lifetime in `packages/database/src/services/summary-source.service.ts` per FR-005 and T018. The review reproduced a 28.5-second row-lock wait followed by a successful three-second Redis publication after the 30-second database deadline and a committed rejection. Preserve safe failures, candidate state, queue identity, and independent recovery; a Redis command timeout alone does not cover database lock waiting.
+- [X] T021 Verify T020 separately using disposable PostgreSQL/Redis, the existing ignored synthetic fixtures, blocked outbound AI, and focused worker/backend checks. Reproduce long lock contention, verify bounded failure before publication and no late job, and rerun the terminal-transition, Redis-timeout cancellation, independent-sibling, and safe-diagnostic cases from T019. Record results in `specs/003-prepare-summary-input/verification.md`; no new framework or production data. Depends on T020.

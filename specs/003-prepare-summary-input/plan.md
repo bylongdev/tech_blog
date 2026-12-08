@@ -3,7 +3,7 @@
 - **Branch** — `codex/003-prepare-summary-input`, based on verified ingestion checkpoint `20f33e7` from `codex/001-required-body`.
 - **Date** — 2026-12-08
 - **Spec** — [Required-body summary input](spec.md)
-- **Status** — Implemented; all 17 tasks and targeted acceptance checks are complete. See [verification evidence](verification.md).
+- **Status** — Implemented; all 21 tasks and targeted acceptance checks, including recovery-race and code-review follow-up, are complete. See [verification evidence](verification.md).
 
 ## Summary
 
