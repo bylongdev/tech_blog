@@ -1,5 +1,6 @@
 /** Owns committed summary-source reads, terminal rejection, and eligible queue-state transitions. */
-import type { BodyRejectionReason } from "@techblog/shared";
+import { randomUUID } from "node:crypto";
+import type { BodyRejectionReason, GenerationResultDto } from "@techblog/shared";
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../client.js";
 
@@ -7,16 +8,56 @@ const SOURCE_SELECTION = {
 	id: true, status: true, rejectionReason: true, rejectedAt: true,
 	rawArticle: { select: { id: true, sourceId: true, title: true, link: true, content: true, bodySource: true } },
 } satisfies Prisma.ArticleCandidateSelect;
-const BODY_REASONS: ReadonlySet<string> = new Set(["MISSING_BODY", "UNVERIFIED_BODY", "EMPTY_BODY", "NAVIGATION_ONLY_BODY"]);
 // Recovery's fail-fast Redis command deadline is shorter than this lock lifetime.
 const RECOVERY_TRANSACTION_TIMEOUT_MS = 30_000;
-const RECOVERY_LOCK_TIMEOUT_MS = 5_000;
 // Reserve two five-second Redis attempts (including a NOSCRIPT reload) plus rollback margin.
 const RECOVERY_HANDOFF_RESERVE_MS = 15_000;
 
 export type SummarySourceCandidate = Prisma.ArticleCandidateGetPayload<{ select: typeof SOURCE_SELECTION }>;
 type SummaryDatabase = Pick<typeof prisma, "articleCandidate" | "$transaction">;
 type RecoverableCandidate = { id: string; rawArticle: { content: string | null } };
+
+export type GenerationClaim = { id: string; token: string; count: number };
+type LockedRow = { status: string; generationToken: string | null; formatFailureCount: number; live: boolean | null; expiry: Date };
+type Change = GenerationResultDto | { status: "rejected"; reason: BodyRejectionReason }
+	| { status: "renew" | "release" | "format" | "overflow" };
+const RELEASE = Prisma.sql`"generationToken" = NULL, "generationExpiresAt" = NULL`;
+const EMPTY = Prisma.sql`${RELEASE}, category = NULL, "subCategory" = NULL, class = NULL,
+	event = NULL, summary = NULL, tldr = NULL, entities = ARRAY[]::text[], products = ARRAY[]::text[]`;
+
+/** Checks extraction eligibility.
+ * @param status - Current state.
+ * @returns Whether extraction may proceed.
+ */
+function eligible(status: string): boolean {
+	return status === "QUEUED" || status === "FAILED";
+}
+
+/** Maps each validated outcome to one database update.
+ * @param change - Requested transition.
+ * @param row - Locked candidate state.
+ * @returns Atomic field changes.
+ */
+function mutation(change: Change, row: LockedRow): Prisma.Sql {
+	switch (change.status) {
+		case "release": return RELEASE;
+		case "renew": return Prisma.sql`"generationExpiresAt" = timezone('UTC', clock_timestamp()) + interval '120 seconds'`;
+		case "format": return row.formatFailureCount === 2
+			? Prisma.sql`${EMPTY}, status = 'FORMAT_FAILED', "formatFailureCount" = 3`
+			: Prisma.sql`"formatFailureCount" = "formatFailureCount" + 1`;
+		case "overflow": return Prisma.sql`${EMPTY}, status = 'INPUT_TOO_LONG'`;
+		case "rejected": return Prisma.sql`${RELEASE}, status = 'REJECTED', "rejectionReason" = ${change.reason},
+			"rejectedAt" = timezone('UTC', clock_timestamp()), summary = NULL, tldr = NULL`;
+		case "not_summarizable": return Prisma.sql`${EMPTY}, status = 'NOT_SUMMARIZABLE',
+			"notSummarizableReason" = ${change.reason}, "notSummarizableAt" = timezone('UTC', clock_timestamp())`;
+		case "generated": {
+			const m = change.metadata;
+			return Prisma.sql`${RELEASE}, status = 'EXTRACTED', category = ${m.category}, "subCategory" = ${m.subCategory},
+				class = ${m.class}, event = ${m.event}, entities = ${m.entities}::text[], products = ${m.products}::text[],
+				summary = ${change.summary}, tldr = ${JSON.stringify(change.tldr)}::jsonb`;
+		}
+	}
+}
 
 export class SummarySourceService {
 	/** Wires the shared database delegate.
@@ -36,27 +77,56 @@ export class SummarySourceService {
 		return candidate;
 	}
 
-	/** Records a permanent input rejection without overwriting terminal/completed work.
-	 * @param candidateId - Candidate receiving the rejection.
-	 * @param reason - Stable shared body rejection code.
-	 * @returns The persisted state after the conditional write or an already-handled state.
-	 * @throws If rejection cannot be persisted or its resulting state is inconsistent.
+	/** Locks one row before checking expiry against the database clock.
+	 * @param tx - Short transaction.
+	 * @param id - Candidate ID.
+	 * @returns Current expiry and processing state.
 	 */
-	async reject(candidateId: string, reason: BodyRejectionReason): Promise<SummarySourceCandidate> {
-		if (!BODY_REASONS.has(reason)) throw new Error("Unsupported body rejection reason.");
-		await this.database.articleCandidate.updateMany({
-			where: { id: candidateId, status: { in: ["QUEUED", "FAILED"] } },
-			data: { status: "REJECTED", rejectionReason: reason, rejectedAt: new Date(), summary: null, tldr: Prisma.DbNull },
+	private async lock(tx: Prisma.TransactionClient, id: string): Promise<LockedRow> {
+		await tx.$executeRaw`SELECT set_config('lock_timeout', '5s', true)`;
+		await tx.$queryRaw`SELECT id FROM "ArticleCandidate" WHERE id = ${id} FOR UPDATE`;
+		const [row] = await tx.$queryRaw<LockedRow[]>`
+			SELECT status, "generationToken", "formatFailureCount",
+				"generationExpiresAt" > timezone('UTC',clock_timestamp()) AS live,
+				timezone('UTC',clock_timestamp()) + interval '120 seconds' AS expiry
+			FROM "ArticleCandidate" WHERE id = ${id}`;
+		if (!row) throw new Error("Missing candidate.");
+		return row;
+	}
+
+	/** Claims eligible work without holding a transaction across inference.
+	 * @param id - Candidate ID.
+	 * @returns Exclusive claim or null for skipped work.
+	 */
+	async claim(id: string): Promise<GenerationClaim | null> {
+		return this.database.$transaction(async tx => {
+			const row = await this.lock(tx, id);
+			if (row.live || !eligible(row.status)) return null;
+			const token = randomUUID();
+			await tx.articleCandidate.update({ where: { id }, data: { generationToken: token, generationExpiresAt: row.expiry } });
+			return { id, token, count: row.formatFailureCount };
 		});
-		const candidate = await this.getForCandidate(candidateId);
-		if (candidate.status === "REJECTED") {
-			if (!candidate.rejectedAt || !candidate.rejectionReason || !BODY_REASONS.has(candidate.rejectionReason)) {
-				throw new Error(`Invalid rejection state for candidate ${candidateId}.`);
-			}
-			return candidate;
-		}
-		if (candidate.status === "QUEUED" || candidate.status === "FAILED") throw new Error(`Rejection was not persisted for candidate ${candidateId}.`);
-		return candidate;
+	}
+
+	/** Applies a mutation only while this claim owns the locked row.
+	 * @param claim - Expected token and committed failure count.
+	 * @param change - Atomic update or lease renewal.
+	 * @returns False when another owner or terminal result won.
+	 */
+	async change(claim: GenerationClaim, change: Change): Promise<boolean> {
+		return this.database.$transaction(async tx => {
+			const row = await this.lock(tx, claim.id);
+			if (!eligible(row.status) || !row.live || row.generationToken !== claim.token) return false;
+			if (row.formatFailureCount !== claim.count) throw new Error("Unexpected format count.");
+			// The row lock serializes writers, but time can advance after the locked read.
+			const updated = await tx.$executeRaw`
+				UPDATE "ArticleCandidate"
+				SET ${mutation(change, row)}, "updatedAt" = timezone('UTC', clock_timestamp())
+				WHERE id = ${claim.id} AND "generationToken" = ${claim.token}
+					AND "formatFailureCount" = ${claim.count} AND status IN ('QUEUED', 'FAILED')
+					AND "generationExpiresAt" > timezone('UTC', clock_timestamp())`;
+			return updated === 1;
+		});
 	}
 
 	/** Lists only old eligible extraction work for reconciliation.
@@ -79,13 +149,8 @@ export class SummarySourceService {
 	async recoverIfEligible(candidateId: string, publish: () => Promise<void>): Promise<boolean> {
 		const startedAt = performance.now();
 		return this.database.$transaction(async (tx): Promise<boolean> => {
-			await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${RECOVERY_LOCK_TIMEOUT_MS}ms`}, true)`;
-			// SQL UPDATEs in rejection/completion acquire this same row lock automatically.
-			const rows = await tx.$queryRaw<{ id: string; status: string }[]>`
-				SELECT id, status FROM "ArticleCandidate" WHERE id = ${candidateId} FOR UPDATE`;
-			const candidate = rows[0];
-			if (!candidate) throw new Error(`Recovery candidate ${candidateId} was not found.`);
-			if (candidate.status !== "QUEUED" && candidate.status !== "FAILED") return false;
+			const candidate = await this.lock(tx, candidateId);
+			if (candidate.live || !eligible(candidate.status)) return false;
 			if (performance.now() - startedAt >= RECOVERY_TRANSACTION_TIMEOUT_MS - RECOVERY_HANDOFF_RESERVE_MS) {
 				throw new Error(`Recovery deadline exhausted for candidate ${candidateId}.`);
 			}
@@ -95,13 +160,4 @@ export class SummarySourceService {
 		}, { timeout: RECOVERY_TRANSACTION_TIMEOUT_MS });
 	}
 
-	/** Marks a handoff queued only while the candidate is still eligible.
-	 * @param candidateId - Candidate whose delivery was just published.
-	 * @returns Whether an eligible row was updated; terminal/completed states are preserved.
-	 */
-	async markQueuedIfEligible(candidateId: string): Promise<boolean> {
-		return (await this.database.articleCandidate.updateMany({
-			where: { id: candidateId, status: { in: ["QUEUED", "FAILED"] } }, data: { status: "QUEUED" },
-		})).count === 1;
-	}
 }

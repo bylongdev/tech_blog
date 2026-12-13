@@ -82,13 +82,13 @@ export class RawArticleService {
 	 */
 	private async queueExtraction(article: RawArticle): Promise<void> {
 		const candidate = await this.saveCandidateArticle(this.mapToCandidateData(article));
-		const producer = new QueueProducer("extracting");
+		const producer = new QueueProducer("extracting", true);
 		try {
-			await producer.add("meta_extracting", {
-				rawArticleId: candidate.id,
-				content: article.content || "",
-			}, `extract-${candidate.id}`);
-			await this.summarySources.markQueuedIfEligible(candidate.id);
+			await this.summarySources.recoverIfEligible(candidate.id, async (): Promise<void> => {
+				await producer.add("meta_extracting", {
+					rawArticleId: candidate.id, content: article.content || "",
+				}, `extract-${candidate.id}`);
+			});
 		} finally {
 			await producer.close();
 		}
@@ -109,7 +109,7 @@ export class RawArticleService {
 		};
 		return prisma.articleCandidate.upsert({
 			where: { rawArticleId: article.rawArticleId },
-			update: data,
+			update: {},
 			create: { rawArticleId: article.rawArticleId, ...data },
 		});
 	}

@@ -119,6 +119,11 @@ model ArticleCandidate {
   group   ArticleGroup? @relation(fields: [groupId], references: [id])
 
   status CandidateStatus @default(QUEUED)
+  generationToken String?
+  generationExpiresAt DateTime?
+  formatFailureCount Int @default(0)
+  notSummarizableReason String?
+  notSummarizableAt DateTime?
   rejectionReason String?
   rejectedAt DateTime?
 
@@ -202,6 +207,9 @@ enum ConceptStatus {
 enum CandidateStatus {
   QUEUED
   EXTRACTED
+  FORMAT_FAILED
+  INPUT_TOO_LONG
+  NOT_SUMMARIZABLE
   EMBEDDED
   GROUPED
   PROCESSED

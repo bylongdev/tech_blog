@@ -5,6 +5,20 @@ import path from "node:path";
 
 dotenv.config({ path: path.resolve(process.cwd(), "../../../../../.env") });
 
+export class InvalidOutputError extends Error {}
+
+type OutputFailure = "MODEL_REFUSAL" | "MODEL_INCOMPLETE" | "MODEL_EMPTY";
+
+/** Carries only a bounded provider outcome for safe diagnostics. */
+export class ModelOutputError extends Error {
+	/** Identifies an unusable response.
+	 * @param code - Safe outcome category.
+	 */
+	constructor(readonly code: OutputFailure) {
+		super(code);
+	}
+}
+
 class OpenAIClient extends OpenAI {
 	private readonly model: string;
 
@@ -28,7 +42,7 @@ class OpenAIClient extends OpenAI {
 		if (!prompt.trim()) throw new Error("Prompt for prompt cannot be empty.");
 		if (!input.trim()) throw new Error("Input for prompt cannot be empty.");
 
-		const response = await this.responses.parse({
+		const response = await this.responses.create({
 			model: this.model,
 			input: [
 				{ role: "system", content: prompt },
@@ -38,11 +52,19 @@ class OpenAIClient extends OpenAI {
 				format: { type: "json_schema", name: "output_json", strict: true, schema },
 			},
 		});
-		const output = response.output_parsed;
-		if (!output || typeof output !== "object" || Array.isArray(output)) {
-			throw new Error("No structured object returned from OpenAI.");
+		if (response.status !== "completed") throw new ModelOutputError("MODEL_INCOMPLETE");
+		if (response.output.some(item => item.type === "message" && item.content.some(part => part.type === "refusal"))) {
+			throw new ModelOutputError("MODEL_REFUSAL");
 		}
-		return output as T;
+		if (!response.output_text?.trim()) throw new ModelOutputError("MODEL_EMPTY");
+		try {
+			const parsed: unknown = JSON.parse(response.output_text);
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new InvalidOutputError();
+			return parsed as T;
+		} catch (error) {
+			if (error instanceof SyntaxError) throw new InvalidOutputError();
+			throw error;
+		}
 	}
 }
 

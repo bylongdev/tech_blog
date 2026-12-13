@@ -1,82 +1,41 @@
-/** Persists extracted article metadata and updates candidate status. */
+/** Coordinates lease renewal with generation without overlapping heartbeat writes. */
 import { MetaDataExtractingAgent } from "../../agents/extracting/meta-data-extracting.agent.js";
-import { prisma } from "@techblog/database/src/client.js";
-import { SummarySourceService, type SummarySourceCandidate } from "@techblog/database/src/services/summary-source.service.js";
-import type { MetadataArticleDTO, BodyRejectionReason } from "@techblog/shared";
+import { SummarySourceService, type GenerationClaim } from "@techblog/database/src/services/summary-source.service.js";
+import type { GenerationResultDto, ReadySummaryInputDto } from "@techblog/shared";
 
-class MetaDataExtractingService extends MetaDataExtractingAgent {
-	/** Wires the database-owned source and rejection lifecycle.
-	 * @param sources - Committed-source/rejection collaborator.
+const RENEW_MS = 30_000;
+
+export class LeaseLostError extends Error {}
+
+export class MetaDataExtractingService extends MetaDataExtractingAgent {
+	/** Supplies the database owner of generation state.
+	 * @param sources - Candidate lifecycle operations.
 	 */
-	constructor(private readonly sources = new SummarySourceService()) {
+	constructor(protected readonly sources = new SummarySourceService()) {
 		super();
 	}
 
-	/** Retrieves the current candidate and its committed article source.
-	 * @param candidateId - Candidate carried by the extraction delivery.
-	 * @returns Narrow source projection and current processing state.
+	/** Renews ownership throughout one provider call.
+	 * @param claim - Active attempt.
+	 * @param input - Committed verified body.
+	 * @returns Provider output if ownership remained certain.
 	 */
-	async getSource(candidateId: string): Promise<SummarySourceCandidate> {
-		return this.sources.getForCandidate(candidateId);
-	}
-
-	/** Delegates terminal rejection without placing new database logic in the worker.
-	 * @param candidateId - Invalid candidate.
-	 * @param reason - Shared body rejection code.
-	 * @returns The durable or already-terminal candidate state.
-	 */
-	async rejectSource(candidateId: string, reason: BodyRejectionReason): Promise<SummarySourceCandidate> {
-		return this.sources.reject(candidateId, reason);
-	}
-
-	/** Saves the extracted metadata, summary, and TL;DR in one update.
-	 * @param candidateId - Candidate receiving the extraction result.
-	 * @param data - Structured metadata returned by the extraction agent.
-	 * @returns A promise that resolves when the candidate is updated.
-	 */
-	async updateCandidate(candidateId: string, data: MetadataArticleDTO): Promise<void> {
-		if (!data) {
-			throw new Error("No data provided for candidate update.");
+	protected async generate(claim: GenerationClaim, input: ReadySummaryInputDto): Promise<GenerationResultDto> {
+		let live = await this.sources.change(claim, { status: "renew" });
+		if (!live) throw new LeaseLostError();
+		let pending: Promise<void> | undefined;
+		const timer = setInterval(() => {
+			if (pending || !live) return;
+			pending = this.sources.change(claim, { status: "renew" })
+				.then(ok => { live = ok; }, () => { live = false; })
+				.finally(() => { pending = undefined; });
+		}, RENEW_MS);
+		try {
+			return await this.extractMetaData(input);
+		} finally {
+			clearInterval(timer);
+			await pending;
+			if (!live) throw new LeaseLostError();
 		}
-
-		const updated = await prisma.articleCandidate.updateMany({
-			where: { id: candidateId, status: { in: ["QUEUED", "FAILED"] } },
-			data: {
-				category: data.category || null,
-				subCategory: data.subCategory || null,
-				class: data.class || null,
-				entities: data.entities || [],
-				products: data.products || [],
-				event: data.event || null,
-				summary: data.summary || null,
-				tldr: data.tldr,
-			},
-		});
-		if (updated.count !== 1) throw new Error(`Candidate ${candidateId} is no longer eligible for metadata persistence.`);
-
-		console.log(`Candidate ${candidateId} updated successfully.`);
-	}
-
-	/** Marks successful extraction only while its candidate remains eligible.
-	 * @param candidateId - Candidate whose output was successfully persisted.
-	 * @returns Completion of the conditional successful transition.
-	 */
-	async updateStatus(candidateId: string): Promise<void> {
-		if (!candidateId) {
-			throw new Error("Candidate ID is required to update status.");
-		}
-
-		console.log(`Updating status for candidate ${candidateId}.`);
-
-		// Update the candidate status to "EXTRACTED" after successful metadata extraction
-		const updated = await prisma.articleCandidate.updateMany({
-			where: { id: candidateId, status: { in: ["QUEUED", "FAILED"] } },
-			data: { status: "EXTRACTED" },
-		});
-		if (updated.count !== 1) throw new Error(`Candidate ${candidateId} is no longer eligible for extraction completion.`);
-
-		console.log(`Candidate status updated to "EXTRACTED".`);
 	}
 }
-
-export { MetaDataExtractingService };

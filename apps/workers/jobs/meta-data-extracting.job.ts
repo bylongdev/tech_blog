@@ -1,53 +1,77 @@
-/** Extracts metadata and updates the candidate's processing state. */
-import { MetaDataExtractingService } from "../services/extracting/meta-data-extracting.service.js";
-import { SummarySourceService } from "@techblog/database/src/services/summary-source.service.js";
+/** Runs combined generation with a durable budget for malformed responses only. */
+import { ModelOutputError, OpenAIClient } from "../agents/lib/openai/openai.client.js";
+import { LeaseLostError, MetaDataExtractingService } from "../services/extracting/meta-data-extracting.service.js";
+import { GenerationFormatError, InputTooLongError } from "../agents/extracting/generation-result.validator.js";
 import { prepareSummaryInput } from "../utils/helpers/prepare-summary-input.helper.js";
+import type { GenerationResultDto } from "@techblog/shared";
+
+/** Maps failures to safe codes without exposing provider or database messages.
+ * @param error - Failure encountered during extraction.
+ * @returns A bounded diagnostic code.
+ */
+function failureReason(error: unknown): string {
+	if (error instanceof ModelOutputError) return error.code;
+	if (error instanceof OpenAIClient.APIConnectionError) return "MODEL_TRANSPORT";
+	if (error instanceof OpenAIClient.APIError) return "MODEL_REQUEST";
+	if (error instanceof LeaseLostError) return "LEASE_LOST";
+	if (error instanceof InputTooLongError) return "INPUT_TOO_LONG";
+	if (error instanceof GenerationFormatError) return "FORMAT_FAILED";
+	return "OPERATION_FAILED";
+}
 
 export class MetaDataExtractingJob extends MetaDataExtractingService {
-	/** Wires source retrieval/rejection through the existing extraction service.
-	 * @param sources - Database lifecycle collaborator.
-	 */
-	constructor(sources = new SummarySourceService()) {
-		super(sources);
-	}
-
-	/** Processes one candidate using the existing extraction service.
-	 * @param candidateId - Candidate that receives the extracted metadata.
-	 * @returns A promise that resolves when the candidate is updated.
+	/** Handles one delivery, preserving committed outcomes on repeats.
+	 * @param candidateId - Existing candidate identity.
+	 * @returns Completion after persistence or skip.
 	 */
 	async extract(candidateId: string): Promise<void> {
-		if (typeof candidateId !== "string" || !/^[\w-]+$/.test(candidateId)) throw new Error("A valid extraction candidate ID is required.");
-		let stage = "source-read";
+		if (typeof candidateId !== "string" || !/^[\w-]+$/.test(candidateId)) throw new Error("Invalid candidate ID.");
+		let stage = "claim";
+		let context = `candidate=${candidateId}`;
 		try {
-			const candidate = await this.getSource(candidateId);
-			if (candidate.status !== "QUEUED" && candidate.status !== "FAILED") {
-				console.log(`Skipping extraction candidate=${candidateId} status=${candidate.status}.`);
-				return;
-			}
-			stage = "body-validation";
-			const article = candidate.rawArticle;
-			const input = prepareSummaryInput({ title: article.title, link: article.link, body: article.content, bodySource: article.bodySource });
-			if (input.status === "rejected") {
-				stage = "rejection-write";
-				const outcome = await this.rejectSource(candidateId, input.reason);
-				stage = "rejection-log";
-				if (outcome.status === "REJECTED") {
-					console.warn(`Summary input rejected candidate=${candidateId} article=${article.id} source=${article.sourceId} reason=${outcome.rejectionReason}.`);
-				} else {
-					console.log(`Skipping extraction candidate=${candidateId} status=${outcome.status}.`);
+			const claim = await this.sources.claim(candidateId);
+			if (!claim) return;
+			try {
+				while (true) {
+					stage = "source-read";
+					const { rawArticle: article } = await this.sources.getForCandidate(candidateId);
+					context = `candidate=${candidateId} article=${article.id} source=${article.sourceId}`;
+					const input = prepareSummaryInput({ title: article.title, link: article.link, body: article.content, bodySource: article.bodySource });
+					if (input.status === "rejected") {
+						stage = "rejection-write";
+						if (await this.sources.change(claim, input)) console.warn(`Rejected ${context} reason=${input.reason}`);
+						else console.warn(`Skipped ${context} stage=${stage} reason=LEASE_LOST`);
+						return;
+					}
+					stage = "model";
+					let result: GenerationResultDto;
+					try {
+						result = await this.generate(claim, input);
+					} catch (error) {
+						if (!(error instanceof GenerationFormatError || error instanceof InputTooLongError)) throw error;
+						const overflow = error instanceof InputTooLongError;
+						stage = "failure-write";
+						if (!await this.sources.change(claim, { status: overflow ? "overflow" : "format" })) {
+							console.warn(`Skipped ${context} stage=${stage} reason=LEASE_LOST`);
+							return;
+						}
+						if (!overflow && ++claim.count < 3) {
+							console.warn(`Invalid format ${context} failures=${claim.count}`);
+							continue;
+						}
+						stage = overflow ? "INPUT_TOO_LONG" : "FORMAT_FAILED attempts=3";
+						throw error;
+					}
+					stage = "output-write";
+					if (await this.sources.change(claim, result)) console.log(`Generation ${context} outcome=${result.status}`);
+					else console.warn(`Skipped ${context} stage=${stage} reason=LEASE_LOST`);
+					return;
 				}
-				return;
+			} finally {
+				await this.sources.change(claim, { status: "release" });
 			}
-			stage = "model";
-			const data = await this.extractMetaData(input);
-			stage = "output-write";
-			await this.updateCandidate(candidateId, data);
-			stage = "completion-write";
-			await this.updateStatus(candidateId);
-			console.log(`Metadata extraction completed candidate=${candidateId} source=${article.sourceId}.`);
-		} catch {
-			// Provider/Prisma exceptions can include source text or credentials; expose safe stage context.
-			const message = `Metadata extraction failed candidate=${candidateId} stage=${stage}.`;
+		} catch (error) {
+			const message = `Generation failed ${context} stage=${stage} reason=${failureReason(error)}`;
 			console.error(message);
 			throw new Error(message);
 		}

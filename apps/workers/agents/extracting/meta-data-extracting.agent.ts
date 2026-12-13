@@ -1,60 +1,35 @@
 /** Defines the prompt and response schema for article metadata extraction. */
-import type { MetadataArticleDTO, ReadySummaryInputDto } from "@techblog/shared";
-import { OpenAIClient } from "../lib/openai/openai.client.js";
+import { ARTICLE_CATEGORIES, ARTICLE_CLASSES, type GenerationResultDto, type ReadySummaryInputDto } from "@techblog/shared";
+import { InvalidOutputError, OpenAIClient } from "../lib/openai/openai.client.js";
 import { META_DATA_EXTRACTING_PROMPT } from "../prompts/meta-data-extracting.prompt.js";
 import { prepareSummaryInput } from "../../utils/helpers/prepare-summary-input.helper.js";
 
-const OUTPUT_SCHEMA = {
-	type: "object",
-	additionalProperties: false,
-	properties: {
-		category: { type: "string" },
-		subCategory: { type: "string" },
-		class: { type: "string" },
-		entities: {
-			type: "array",
-			items: { type: "string" },
-		},
-		products: {
-			type: "array",
-			items: { type: "string" },
-		},
-		event: { type: "string" },
-		summary: { type: "string" },
-		tldr: {
-			type: "object",
-			additionalProperties: false,
-			properties: {
-				headline: { type: "string" },
-				context: { type: "string" },
-				points: {
-					type: "array",
-					maxItems: 3,
-					items: {
-						type: "object",
-						additionalProperties: false,
-						properties: {
-							label: { type: "string" },
-							detail: { type: "string" },
-						},
-						required: ["label", "detail"],
-					},
-				},
-			},
-			required: ["headline", "context", "points"],
-		},
-	},
-	required: [
-		"category",
-		"subCategory",
-		"class",
-		"entities",
-		"products",
-		"event",
-		"summary",
-		"tldr",
-	],
-};
+import { GenerationFormatError, InputTooLongError, validateGeneration } from "./generation-result.validator.js";
+
+/** Creates a closed schema with no omitted keys.
+ * @param properties - Contract fields.
+ * @returns Strict object schema.
+ */
+function object(properties: Record<string, unknown>): Record<string, unknown> {
+	return { type: "object", properties, additionalProperties: false, required: Object.keys(properties) };
+}
+const TEXT = { type: "string" };
+const OPTIONAL = { type: ["string", "null"] };
+const NAMES = { type: "array", items: TEXT };
+const OUTPUT_SCHEMA = object({ result: { anyOf: [
+	object({
+		status: { ...TEXT, enum: ["generated"] },
+		metadata: object({
+			category: { ...TEXT, enum: ARTICLE_CATEGORIES }, class: { ...TEXT, enum: ARTICLE_CLASSES },
+			subCategory: OPTIONAL, event: OPTIONAL, entities: NAMES, products: NAMES,
+		}),
+		summary: TEXT,
+		tldr: object({ headline: TEXT, context: TEXT,
+			points: { type: "array", maxItems: 3, items: object({ label: TEXT, detail: TEXT }) },
+		}),
+	}),
+	object({ status: { ...TEXT, enum: ["not_summarizable"] }, reason: { ...TEXT, enum: ["INSUFFICIENT_INFORMATION"] } }),
+] } });
 
 class MetaDataExtractingAgent extends OpenAIClient {
 	/** Reuses the existing metadata extraction model and provider client. */
@@ -66,23 +41,18 @@ class MetaDataExtractingAgent extends OpenAIClient {
 	 * @param input - Ready verified body input; no replacement source is accepted.
 	 * @returns The parsed article metadata.
 	 */
-	async extractMetaData(input: ReadySummaryInputDto): Promise<MetadataArticleDTO> {
+	async extractMetaData(input: ReadySummaryInputDto): Promise<GenerationResultDto> {
 		if (!input || input.status !== "ready" || input.source !== "body") throw new Error("Ready body input is required.");
 		const verified = prepareSummaryInput({ title: input.title, link: input.link, body: input.text, bodySource: input.bodySource });
 		if (verified.status !== "ready") throw new Error("Verified publisher body is required for generation.");
 
-		const metadata = await this.prompt<MetadataArticleDTO>(
-			META_DATA_EXTRACTING_PROMPT,
-			JSON.stringify(verified),
-			OUTPUT_SCHEMA,
-		);
-		const { headline, context, points } = metadata.tldr;
-		if (headline && !context.trim() && points.length === 0) {
-			// A headline-only result has no supporting facts to expand in the summary.
-			return { ...metadata, summary: headline };
+		try {
+			return validateGeneration(await this.prompt(META_DATA_EXTRACTING_PROMPT, JSON.stringify(verified), OUTPUT_SCHEMA));
+		} catch (error) {
+			if (error instanceof InvalidOutputError) throw new GenerationFormatError();
+			if (error instanceof OpenAIClient.APIError && error.code === "context_length_exceeded") throw new InputTooLongError();
+			throw error;
 		}
-
-		return metadata;
 	}
 }
 
