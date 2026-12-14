@@ -15,6 +15,10 @@
 - Q: When does assessment start? → A: Automatically after 004 saves a new pair. Historical pairs require an explicit request.
 - Q: How many automatic retries are allowed? → A: Up to two for transient evaluator failures or invalid response format. Never retry a valid quality outcome.
 - Q: What is the acceptance benchmark? → A: 40 human-labeled pairs with 20 PASSED, 10 NEEDS_REVIEW, 10 FAILED and at least 20 annotated factual defects.
+- Q: How are missed defects counted? → A: Review every defect as MATCHED or MISSED. Unreviewed defects block certification.
+- Q: How is calibration overlap prevented? → A: Require a source fingerprint manifest and reject overlap before inference.
+- Q: Who judges actionable reasons? → A: The worker checks structure and human reviewers confirm every benchmark non-pass.
+- Q: What if assessment registration fails? → A: Save the pair with a pending flag and recover registration independently.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -49,6 +53,7 @@ As a pipeline operator, I want to distinguish editorial findings from incomplete
 4. **Given** any assessment outcome, **When** it is recorded, **Then** the original article, generated texts, processing status, publication approval and reader visibility remain unchanged.
 5. **Given** one eligible historical pair and one newly saved pair, **When** automatic processing runs, **Then** only the new pair is assessed. An explicit request can assess the historical pair.
 6. **Given** a timeout followed by an incomplete scorecard, **When** the third attempt succeeds, **Then** record its outcome even if FAILED. If the third attempt is invalid, record an operational error without a fourth call.
+7. **Given** a committed pair, **When** registration fails and the worker restarts, **Then** the saved pair survives and recovery registers exactly one assessment without repeating generation.
 
 ### User Story 3 - Measure reviewer agreement (Priority: P2)
 
@@ -62,6 +67,8 @@ As an editor, I want to compare the worker with human judgments before relying o
 
 1. **Given** a labeled set, **When** results are compared, **Then** report the numerator, denominator, percentage and disagreements for each metric, with operational failures listed separately.
 2. **Given** a missing reference label or empty required denominator, **When** acceptance is assessed, **Then** report insufficient evidence and do not claim success.
+3. **Given** a missing calibration manifest or overlapping source with rewritten outputs, **When** evaluation starts, **Then** reject the run before any AI call.
+4. **Given** a missing defect decision or missing human reason review, **When** reporting, **Then** withhold certification. A reviewed but unhelpful explanation fails SC-004.
 
 ### Edge Cases
 
@@ -93,8 +100,8 @@ As an editor, I want to compare the worker with human judgments before relying o
 - **FR-007** — Record each scorecard, hard failures, overall outcome and applicable rubric version against the exact source and generated version. For every non-pass, identify the affected field, a concrete reason and relevant source reference or explicitly state what support is absent. Keep private source text and credentials out of diagnostics.
 - **FR-008** — Persist the complete assessment together. Prevent duplicate current results for identical inputs and rubric. Reject stale completions. Distinguish ineligible inputs and operational errors from quality decisions. Missing or out-of-range scores, invalid output or missing required reasons cannot produce a completed assessment.
 - **FR-009** — No decision may regenerate content, grant or revoke [005 approval](../005-article-visibility/spec.md), change publication visibility or overwrite generation status. Preserve source attribution and links. Keep independent work running after a failure.
-- **FR-010** — Use exactly 40 held-out human-labeled pairs (20 PASSED, 10 NEEDS_REVIEW, 10 FAILED) with at least 20 deliberately inserted and individually annotated factual defects across the FAILED pairs. Include defects in both formats. Validate against pairs spanning article types, lengths and languages, including correct pairs, borderline examples and deliberately introduced factual errors in each format. Freeze labels and rubric before the acceptance run. Keep calibration examples separate from acceptance examples.
-- **FR-011** — Automatically assess each newly committed eligible pair from 004. Never initiate assessment for a failed or skipped generation. Assess eligible pairs already present at rollout only on explicit operator request. Reuse completed results under FR-008.
+- **FR-010** — Use exactly 40 held-out human-labeled pairs (20 PASSED, 10 NEEDS_REVIEW, 10 FAILED) with at least 20 deliberately inserted and individually annotated factual defects across the FAILED pairs. Include defects in both formats. Validate against pairs spanning article types, lengths and languages, including correct pairs, borderline examples and deliberately introduced factual errors in each format. Freeze labels and rubric before the acceptance run. Keep calibration examples separate from acceptance examples. Require a calibration source fingerprint manifest and block missing, invalid or overlapping evidence before any paid call.
+- **FR-011** — Automatically assess each newly committed eligible pair from 004. Never initiate assessment for a failed or skipped generation. Assess eligible pairs already present at rollout only on explicit operator request. Reuse completed results under FR-008. Commit a pending flag with the pair. Register separately after commit and recover flagged pairs after failures without repeating generation.
 - **FR-012** — Allow at most two automatic retries after the initial evaluation for transient evaluator failures (including timeouts) or invalid response structure, including missing scores. Share the three-call limit across repeated deliveries of the same assessment run. After exhaustion record an operational error and stop. A refusal, permanent configuration error or failure to save a valid result must not trigger another AI call.
 
 ### Key Entities
@@ -107,10 +114,10 @@ As an editor, I want to compare the worker with human judgments before relying o
 
 ### Measurable Outcomes
 
-- **SC-001** — Identify at least 95% of deliberately inserted factual defects. With exactly 20 defects, at least 19 must be identified. Count each annotated defect once only when a finding identifies the corresponding claim and error.
+- **SC-001** — Identify at least 95% of deliberately inserted factual defects. With exactly 20 defects, at least 19 must be identified. Count each annotated defect once only when a finding identifies the corresponding claim and error. Require an explicit human MATCHED or MISSED decision for each defect. Missing decisions block certification.
 - **SC-002** — At most 5% of human-labeled NEEDS_REVIEW or FAILED pairs receive PASSED. Allow at most one false pass among the 20 non-pass pairs. Divide false passes by all human non-pass pairs.
 - **SC-003** — Match the human three-way outcome on at least 85% of all labeled pairs (at least 34 of 40). Missing decisions count as disagreements. Report incomplete runs and do not certify the benchmark while any required decision is missing.
-- **SC-004** — 100% of completed non-pass assessments include actionable reasons satisfying FR-007.
+- **SC-004** — 100% of completed non-pass assessments include actionable reasons satisfying FR-007. Validate structure automatically. For the benchmark, require human confirmation that each non-pass explains the specific issue and its basis. Missing reviews block certification.
 - **SC-005** — Zero simulated operational failures produce a quality pass or a partial completed assessment.
 - **SC-006** — Zero automatic regenerations or publication changes result from assessment, including failures and repeated deliveries.
 
