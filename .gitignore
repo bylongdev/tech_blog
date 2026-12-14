@@ -17,7 +17,7 @@ node_modules/
 /build
 /postgres-backup.sql
 /.article-images/
-/.verify-004*.ts
+/.local-artifacts/004-summary/
 
 # misc
 .DS_Store

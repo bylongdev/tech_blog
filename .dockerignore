@@ -11,5 +11,5 @@ node_modules
 *.log
 *.tsbuildinfo
 .article-images/
-.verify-004*.ts
+.local-artifacts/004-summary/
 postgres-backup.sql

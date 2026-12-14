@@ -4,7 +4,7 @@ Baseline c939d8a. Isolated Compose project techblog004c939 on ports 55484 and 56
 
 ## Environment and checks
 
-2026-12-14 on codex/004-generate-article-summary. The temporary .verify-004-*.ts scripts are ignored local harnesses, run via pnpm exec tsx from the repository root. See [quickstart](quickstart.md) for scenarios. Controlled model calls used a stubbed responses.create with network fetch blocked. The provider probe ran separately.
+2026-12-14 on codex/004-generate-article-summary. The temporary .local-artifacts/004-summary/*.ts scripts are ignored local harnesses, run via pnpm exec tsx from the repository root. See [quickstart](quickstart.md) for scenarios. Controlled model calls used a stubbed responses.create with network fetch blocked. The provider probe ran separately.
 
 - Prisma validate passed. The initial trial migration failed on CHECK syntax. Corrected the new migration to ADD CHECK, marked the failed trial rolled back on the disposable database and successfully deployed to both the seeded 003 baseline and empty fresh database. pnpm db:generate passed.
 - Existing EXTRACTED summary and REJECTED reason survived with zero counters. PostgreSQL rejected ten invalid mutations covering missing lease fields, terminal ownership, out-of-range and inconsistent counts, insufficient evidence without reason/time, residual generated content and unrelated reason fields.
@@ -20,7 +20,7 @@ Baseline c939d8a. Isolated Compose project techblog004c939 on ports 55484 and 56
 | US3.1–3 | FR-010–012, SC-002–004, SC-007 | recovery, sibling and extra harnesses injected read and outcome-write errors, preserving prior data. An independent candidate completed during a failed read. Failure before or after the third format commit recovered at two or three respectively. A timeout after two violations allowed later success with no extra format charge. |
 | US3.4–5 | FR-002, FR-012, FR-014, SC-001 | Four body reasons rejected with zero AI calls. rss harness used a local feed and fetchSources(false) with an empty API key. One article persisted without a candidate. |
 | US3.6 | FR-011–012, SC-004 | Simulated expiry and takeover at identical status/count for success, malformed, insufficient and oversized responses, before and after B saved. Late A could not mutate or release B. Separately injected failed renewal during a 31-second provider delay. A discarded its response and recovery completed. |
-| Provider compatibility | FR-013, SC-005 | Initial TLS attempts could not connect. With NODE_USE_SYSTEM_CA=1, .verify-004-samples.ts made one successful synthetic request with SDK retries disabled. The provider accepted the schema and the validated branch was generated. |
+| Provider compatibility | FR-013, SC-005 | Initial TLS attempts could not connect. With NODE_USE_SYSTEM_CA=1, .local-artifacts/004-summary/live-samples.ts made one successful synthetic request with SDK retries disabled. The provider accepted the schema and the validated branch was generated. |
 
 Real PostgreSQL contention prevented publication during a 6.2-second lock. A 6.5-second Redis write pause caused bounded handoff failure without a late job. Real initial and recovered BullMQ deliveries completed with controlled generation. Harnesses closed clients and removed synthetic test rows. Expiry, lost renewal and write failures were controlled injections. These checks measure structural acceptance and operational behavior only. Reader exposure remains gated on feature 005.
 
