@@ -1,3 +1,4 @@
+/** Renders homepage navigation and starts a new feed for each category. */
 "use client";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -10,10 +11,6 @@ import { useTheme } from "next-themes";
 import React, { useState } from "react";
 import ArticleCard from "@/components/article-card";
 
-type Props = {
-  children?: React.ReactNode;
-};
-
 const CATEGORIES = [
   "all",
   "ai",
@@ -24,10 +21,12 @@ const CATEGORIES = [
   "tools",
 ];
 
-function News({}: Props) {
+/** Display the public news feed.
+ * @returns The homepage and selected category.
+ */
+function News(): React.ReactElement {
   const [selectedCategory, setSelectedCategory] = useState("all");
   const { setTheme } = useTheme();
-  const [skip, setSkip] = useState(0);
 
   return (
     <div className="min-h-dvh">
@@ -90,18 +89,8 @@ function News({}: Props) {
         <div className="w-full">Latest News</div>
 
         <section className="flex w-full flex-1 flex-col">
-          <ArticleCard selectedCategory={selectedCategory} skip={skip} />
+          <ArticleCard key={selectedCategory} selectedCategory={selectedCategory} />
         </section>
-
-        {/* autoplay pagination for articles once this component loads */}
-        <div className="py-4 text-center">
-          <Button
-            onClick={() => setSkip((prev) => prev + 10)}
-            variant="outline"
-          >
-            Load More
-          </Button>
-        </div>
       </main>
     </div>
   );

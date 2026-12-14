@@ -72,13 +72,21 @@ AI extraction reloads the committed article through its candidate and uses only 
 
 ### Combined article generation (004)
 
-Each extraction attempt sends one verified body to the existing model for metadata, TL;DR and summary together. The worker validates the response structure before saving the complete result and `EXTRACTED` status atomically. Editorial review and approval are separate. Keep these results isolated from reader traffic until feature 005 filters unapproved articles.
+Each extraction attempt sends one verified body to the existing model for metadata, TL;DR and summary together. The worker validates the response structure before saving the complete result and `EXTRACTED` status atomically. Editorial review and approval are separate. Successful extraction alone never publishes an article.
 
 Only malformed JSON or an invalid output contract triggers up to two additional combined attempts. The third recorded violation commits `FORMAT_FAILED` and raises an error. A valid insufficient-evidence response ends as `NOT_SUMMARIZABLE`. An explicit provider input-length rejection ends as `INPUT_TOO_LONG` and raises an error without truncation. None of these terminal outcomes is automatically requeued.
 
 The worker renews a two-minute claim every 30 seconds. A replacement worker can claim expired work. Only the current owner can record a format failure or finalize a result. Interruptions, refusals and infrastructure errors do not consume the format budget. Operational recovery and transport retries can add requests and cost.
 
 For upgrade, drain old extraction workers, apply the combined-generation migration after 003, regenerate the Prisma client and start matching worker versions together. No new credentials or queues are needed. See the [004 verification guide](specs/004-generate-article-summary/quickstart.md).
+
+### Article visibility (005)
+
+Set `SERVER_API_URL` to the backend origin reachable from the frontend server. The homepage requests fresh pages via `/api/articles`. Public `GET /api/v2/articles` returns up to ten approved candidates per page for every role. Omit `skip` or supply one unsigned decimal offset up to 2147483647. Invalid offsets return 400.
+
+The migration leaves historical and new candidates unverified. An empty feed is expected until separate editorial approval exists. Management list and detail views show read-only Verified or Unverified labels independently of processing status. Only administrators can inspect unverified candidates. No approval action is provided here.
+
+Keep public traffic isolated while applying the forward migration, generating the Prisma client and replacing every worker and backend instance. Deploy the frontend after the management API supports `isVerified`. Clear cached reader responses and verify the empty unapproved feed, pagination and role checks using the [005 guide](specs/005-article-visibility/quickstart.md) before reopening. Keep approval disabled until all writers invalidate it atomically on content replacement or removal. If rollback is necessary, isolate readers and pause approvals until compatible builds are restored.
 
 ### Download article images in the background
 

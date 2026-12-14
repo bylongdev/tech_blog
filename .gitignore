@@ -18,6 +18,7 @@ node_modules/
 /postgres-backup.sql
 /.article-images/
 /.local-artifacts/004-summary/
+/.local-artifacts/005-visibility/
 
 # misc
 .DS_Store

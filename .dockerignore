@@ -12,4 +12,5 @@ node_modules
 *.tsbuildinfo
 .article-images/
 .local-artifacts/004-summary/
+.local-artifacts/005-visibility/
 postgres-backup.sql

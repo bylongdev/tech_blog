@@ -1,7 +1,9 @@
+/** Loads a single management record for the current session. */
+import type { ArticleVerificationDto } from "@techblog/shared";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 
-export interface ArticleDetail {
+export interface ArticleDetail extends ArticleVerificationDto {
   id: string;
   rawArticleId: string;
   cleanedTitle: string;
@@ -36,6 +38,10 @@ interface ArticleDetailResponse {
   message?: string;
 }
 
+/** Fetch current details or show the missing candidate page.
+ * @param id - Candidate identifier.
+ * @returns The selected management record.
+ */
 export async function getArticle(id: string): Promise<ArticleDetail> {
   const cookieStore = await cookies();
   const response = await fetch(
@@ -58,5 +64,8 @@ export async function getArticle(id: string): Promise<ArticleDetail> {
     throw new Error(data.message ?? "Failed to fetch article.");
   }
 
+  if (typeof data.article.isVerified !== "boolean") {
+    throw new Error("Missing article verification state.");
+  }
   return data.article;
 }

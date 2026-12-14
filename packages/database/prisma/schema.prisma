@@ -119,6 +119,7 @@ model ArticleCandidate {
   group   ArticleGroup? @relation(fields: [groupId], references: [id])
 
   status CandidateStatus @default(QUEUED)
+  approvedAt DateTime? @db.Timestamp(3)
   generationToken String?
   generationExpiresAt DateTime?
   formatFailureCount Int @default(0)

@@ -1,5 +1,6 @@
+/** Authenticated administrator article operations. */
 import { Router } from "express";
-import type { Request, Response, NextFunction } from "express";
+import type { Request, Response } from "express";
 import { asyncHandler } from "../../../middleware/async-handler.js";
 
 import { HttpError } from "../../../lib/http-error.js";
@@ -9,7 +10,8 @@ export const articlesRouter: Router = Router();
 
 articlesRouter.get(
 	"/",
-	asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+	asyncHandler(async (_req: Request, res: Response): Promise<void> => {
+		res.set("Cache-Control", "private, no-store");
 		const articleService = new ArticleService();
 		const articles = await articleService.listArticles();
 		res.status(200).json({ articles });
@@ -27,7 +29,8 @@ articlesRouter.get(
 
 articlesRouter.get(
 	"/:id",
-	asyncHandler(async (req: Request, res: Response) => {
+	asyncHandler(async (req: Request, res: Response): Promise<void> => {
+		res.set("Cache-Control", "private, no-store");
 		const { id } = req.params;
 
 		if (!id || Array.isArray(id)) {

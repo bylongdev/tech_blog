@@ -22,7 +22,7 @@ type LockedRow = { status: string; generationToken: string | null; formatFailure
 type Change = GenerationResultDto | { status: "rejected"; reason: BodyRejectionReason }
 	| { status: "renew" | "release" | "format" | "overflow" };
 const RELEASE = Prisma.sql`"generationToken" = NULL, "generationExpiresAt" = NULL`;
-const EMPTY = Prisma.sql`${RELEASE}, category = NULL, "subCategory" = NULL, class = NULL,
+const EMPTY = Prisma.sql`${RELEASE}, "approvedAt" = NULL, category = NULL, "subCategory" = NULL, class = NULL,
 	event = NULL, summary = NULL, tldr = NULL, entities = ARRAY[]::text[], products = ARRAY[]::text[]`;
 
 /** Checks extraction eligibility.
@@ -46,13 +46,13 @@ function mutation(change: Change, row: LockedRow): Prisma.Sql {
 			? Prisma.sql`${EMPTY}, status = 'FORMAT_FAILED', "formatFailureCount" = 3`
 			: Prisma.sql`"formatFailureCount" = "formatFailureCount" + 1`;
 		case "overflow": return Prisma.sql`${EMPTY}, status = 'INPUT_TOO_LONG'`;
-		case "rejected": return Prisma.sql`${RELEASE}, status = 'REJECTED', "rejectionReason" = ${change.reason},
+		case "rejected": return Prisma.sql`${RELEASE}, "approvedAt" = NULL, status = 'REJECTED', "rejectionReason" = ${change.reason},
 			"rejectedAt" = timezone('UTC', clock_timestamp()), summary = NULL, tldr = NULL`;
 		case "not_summarizable": return Prisma.sql`${EMPTY}, status = 'NOT_SUMMARIZABLE',
 			"notSummarizableReason" = ${change.reason}, "notSummarizableAt" = timezone('UTC', clock_timestamp())`;
 		case "generated": {
 			const m = change.metadata;
-			return Prisma.sql`${RELEASE}, status = 'EXTRACTED', category = ${m.category}, "subCategory" = ${m.subCategory},
+			return Prisma.sql`${RELEASE}, "approvedAt" = NULL, status = 'EXTRACTED', category = ${m.category}, "subCategory" = ${m.subCategory},
 				class = ${m.class}, event = ${m.event}, entities = ${m.entities}::text[], products = ${m.products}::text[],
 				summary = ${change.summary}, tldr = ${JSON.stringify(change.tldr)}::jsonb`;
 		}

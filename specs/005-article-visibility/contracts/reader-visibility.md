@@ -1,9 +1,13 @@
-# 005 Reader visibility
+# Public article visibility
 
-GET /api/v2/articles returns the existing articles array. Restrict the database query to candidates with a non-null approvedAt before ordering, offset and limit. Use descending creation time and ID as a stable tie breaker. Default omitted skip to zero. No query or header may bypass approval.
+## GET /api/v2/articles
 
-Exclude the entire unapproved record including nested publisher fields. An empty approved set returns HTTP 200 with an empty articles array. Database failures follow normal error handling. Apply this rule to every caller of the public list.
+- All callers, including administrators, receive the same visibility policy. Apply approvedAt IS NOT NULL before ordering by createdAt DESC then id DESC, offset and limit 10. Any future total must use the same scope.
+- Omitted skip means zero. Accept one nonnegative decimal integer within the supported signed 32-bit offset range. Reject empty, negative, fractional, repeated or out-of-range values with 400. No category, header or query can disable verification.
+- Return 200 with the existing JSON object containing articles. Keep the existing public projection for eligible articles. No new total, timestamp or verification field. No hidden IDs, titles, links, summaries, article content or nested source details. An empty or exhausted page returns {"articles":[]}.
+- Keep public detail unavailable. A hidden ID and an unknown ID must produce equivalent unavailable responses without record data. Any future public lookup must enforce the same scope. External publisher sites are outside this boundary.
+- Database errors follow normal error handling. Never retry without the condition or substitute a successful empty page for an error. Prevent stale response reuse with no-store.
 
-There is no public article detail route in 004. Keep direct requests unavailable. Any future reader lookup must apply the same approval predicate and treat hidden IDs as unknown. The original publisher website remains outside this access rule.
+## Homepage
 
-Keep the existing authenticated ADMIN restriction on v1 management routes. Administrative inspection never grants approval. No approval endpoint or automatic approval is introduced.
+Render public results only. New first-page or category requests reset the offset and collection. Ignore superseded requests, append subsequent pages once per ID and show no cards on an empty collection. Never fall back to admin data or replay a previous collection after a failed refresh. A fresh browse after invalidation excludes the affected candidate. No live push or new category filtering behavior is required.

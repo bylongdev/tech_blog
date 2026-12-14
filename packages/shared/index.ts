@@ -6,3 +6,4 @@ export * from "./DTO/metadataArticleDTO.js";
 export type { ArticleBodySource, BodyRejectionReason, ArticleBodyValidationResult } from "./DTO/article-body.dto.js";
 export { normalizeArticleBody, validateArticleBody } from "./utils/article-body.helper.js";
 export type { PrepareSummaryInputDto, ReadySummaryInputDto, PreparedSummaryInputResult } from "./DTO/summary-input.dto.js";
+export type { ArticleVerificationDto } from "./DTO/article-verification.dto.js";

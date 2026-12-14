@@ -1,3 +1,4 @@
+/** Renders candidate details and source information for administrators. */
 "use client";
 
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -9,6 +10,7 @@ import {
 	AccordionItem,
 	AccordionTrigger,
 } from "@/components/ui/accordion";
+import { VerificationBadge } from "../verification-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -81,7 +83,11 @@ function ChipList({ values }: { values: string[] }) {
 	);
 }
 
-export function ArticleHeader({ article }: { article: ArticleDetail }) {
+/** Display candidate identity and independent statuses.
+ * @param props - Article detail projection.
+ * @returns The management header.
+ */
+export function ArticleHeader({ article }: { article: ArticleDetail }): React.ReactElement {
 	return (
 		<header className="space-y-4">
 			<Button
@@ -96,6 +102,7 @@ export function ArticleHeader({ article }: { article: ArticleDetail }) {
 			<div className="space-y-3">
 				<div className="flex flex-wrap items-center gap-2">
 					<Badge>{article.status}</Badge>
+					<VerificationBadge isVerified={article.isVerified} />
 					<Badge variant="outline">{article.rawArticle.source.name}</Badge>
 				</div>
 				<h1 className="text-2xl font-semibold tracking-tight sm:text-3xl px-2">

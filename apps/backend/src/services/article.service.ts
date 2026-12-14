@@ -1,71 +1,38 @@
+/** Coordinates management and public article operations. */
+import type { ArticleVerificationDto } from "@techblog/shared";
+import {
+	listVerifiedArticles, listManagementArticles, getManagementArticle,
+	type ManagementRow, type ManagementDetail,
+} from "@techblog/database/src/services/article-visibility.service.js";
 import { prisma } from "@techblog/database/src/client.js";
 
+type Managed<T> = Omit<T, "approvedAt"> & ArticleVerificationDto;
+
+/** Expose only the verification label state.
+ * @param row - Management projection containing the approval timestamp.
+ * @returns Existing article fields and the public-facing boolean for administrators.
+ */
+function toManagementDto<T extends { approvedAt: Date | null }>(row: T): Managed<T> {
+	const { approvedAt, ...article } = row;
+	return { ...article, isVerified: approvedAt !== null };
+}
+
+/** Handles authorized management operations. */
 export class ArticleService {
-	async listArticles() {
-		return await prisma.articleCandidate.findMany({
-			orderBy: {
-				createdAt: "desc",
-			},
-			select: {
-				id: true,
-				category: true,
-				subCategory: true,
-				class: true,
-				entities: true,
-				products: true,
-				event: true,
-				summary: true,
-				createdAt: true,
-				status: true,
-				rawArticle: {
-					select: {
-						id: true,
-						link: true,
-						author: true,
-						createdAt: true,
-					},
-				},
-			},
-		});
+	/** Read candidates in every processing state.
+	 * @returns All candidate summaries for administrators.
+	 */
+	async listArticles(): Promise<Managed<ManagementRow>[]> {
+		return (await listManagementArticles()).map(toManagementDto);
 	}
 
-	async getArticleById(id: string) {
-		return await prisma.articleCandidate.findUnique({
-			where: { id },
-			select: {
-				id: true,
-				rawArticleId: true,
-				category: true,
-				subCategory: true,
-				class: true,
-				entities: true,
-				products: true,
-				event: true,
-				summary: true,
-				cleanedTitle: true,
-				groupId: true,
-				status: true,
-				createdAt: true,
-				updatedAt: true,
-				rawArticle: {
-					select: {
-						id: true,
-						title: true,
-						link: true,
-						summary: true,
-						content: true,
-						author: true,
-						publishedAt: true,
-						fetchedAt: true,
-						source: {
-							select: {
-								name: true,
-							},
-						},
-					},
-				},
-			},
-		});
+	/** Read one candidate by ID.
+	 * @param id - Candidate ID.
+	 * @returns Management details or null when absent.
+	 */
+	async getArticleById(id: string): Promise<Managed<ManagementDetail> | null> {
+		const article = await getManagementArticle(id);
+		return article ? toManagementDto(article) : null;
 	}
 
 	async countArticlesByMonth() {
@@ -89,42 +56,13 @@ export class ArticleService {
 	}
 }
 
+/** Provides the public article collection for every role. */
 export class ArticleServiceV2 {
-	async listArticles(query: Record<string, any>) {
-		const skip = 0 || Number(query.skip);
-		return await prisma.articleCandidate.findMany({
-			orderBy: {
-				createdAt: "desc",
-			},
-			select: {
-				id: true,
-				cleanedTitle: true,
-				category: true,
-				subCategory: true,
-				class: true,
-				entities: true,
-				products: true,
-				event: true,
-				summary: true,
-				createdAt: true,
-				status: true,
-				rawArticle: {
-					select: {
-						content: true,
-						author: true,
-						link: true,
-						imageUrl: true,
-						publishedAt: true,
-						source: {
-							select: {
-								name: true,
-							},
-						},
-					},
-				},
-			},
-			skip: skip,
-			take: 10,
-		});
+	/** Fetch an approved page.
+	 * @param skip - Validated reader offset.
+	 * @returns Public article projections.
+	 */
+	async listArticles(skip: number): ReturnType<typeof listVerifiedArticles> {
+		return listVerifiedArticles(skip);
 	}
 }

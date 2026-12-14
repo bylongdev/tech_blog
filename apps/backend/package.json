@@ -8,6 +8,7 @@
 	},
 	"dependencies": {
 		"@techblog/database": "workspace:*",
+		"@techblog/shared": "workspace:*",
 		"bcryptjs": "^3.0.2",
 		"cors": "^2.8.5",
 		"dotenv": "^17.4.2",

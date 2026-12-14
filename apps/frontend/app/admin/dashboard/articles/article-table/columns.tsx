@@ -1,3 +1,4 @@
+/** Management table columns and candidate actions. */
 "use client";
 
 import { useState } from "react";
@@ -6,7 +7,6 @@ import {
   MoreHorizontal,
   Copy as CopyIcon,
   Eye,
-  Edit,
   Trash2,
 } from "lucide-react";
 
@@ -26,7 +26,10 @@ import { ArrowUpDown, Copy, Check } from "lucide-react";
 import Link from "next/link";
 import ConfirmAlertDialog from "@/components/confirm-alert-dialog";
 
-export type Article = {
+import type { ArticleVerificationDto } from "@techblog/shared";
+import { VerificationBadge } from "../verification-badge";
+
+export type Article = ArticleVerificationDto & {
   id: string;
   rawArticleId: string;
 
@@ -165,6 +168,11 @@ export const columns: ColumnDef<Article>[] = [
         <span className={`${statusColor} font-medium`}>{article.status}</span>
       );
     },
+  },
+  {
+    accessorKey: "isVerified",
+    header: "Verification",
+    cell: ({ row }) => <VerificationBadge isVerified={row.original.isVerified} />,
   },
   {
     accessorKey: "createdAt",

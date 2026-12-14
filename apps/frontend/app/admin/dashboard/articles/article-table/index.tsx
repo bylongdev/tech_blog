@@ -1,3 +1,4 @@
+/** Displays administrator rows with refresh and failure states. */
 "use client";
 import { useState, useEffect } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,20 +9,29 @@ import { DataTable } from "./data-table";
 import { Button } from "@/components/ui/button";
 import { RefreshCcw } from "lucide-react";
 
-export default function ArticlesTable() {
+/** Present the most recent management request.
+ * @returns The table, loading indicator or error.
+ */
+export default function ArticlesTable(): React.ReactElement {
 	const [data, setData] = useState<Article[]>([]);
 	const [refreshing, setRefreshing] = useState(false);
 	const [loading, setLoading] = useState(true);
 
+	const [failed, setFailed] = useState(false);
+
 	useEffect(() => {
-		async function fetchData() {
-			const result = await getData();
-			setData(result);
-			setTimeout(() => {
-				setLoading(false);
-			}, 500);
-		}
-		fetchData();
+		let active = true;
+		void getData().then((rows) => {
+			if (active) {
+				setData(rows);
+				setFailed(false);
+			}
+		}).catch(() => {
+			if (active) setFailed(true);
+		}).finally(() => {
+			if (active) setLoading(false);
+		});
+		return () => { active = false; };
 	}, [refreshing]);
 
 	return (
@@ -60,6 +70,8 @@ export default function ArticlesTable() {
 						))}
 					</div>
 				</div>
+			) : failed ? (
+				<p role="alert">Unable to load articles. Try Refresh.</p>
 			) : (
 				<DataTable
 					columns={columns}
