@@ -85,6 +85,11 @@ Paths are relative to the repository root. Limit changes to workers, supporting 
 - [X] T030 Run the focused worker type check and Prisma checks from specs/006-verify-content-quality/quickstart.md, reuse unchanged phase evidence, verify unaffected 003–005 behavior, check whitespace and clean up only disposable services. Record any failures and SC-004–006 evidence in specs/006-verify-content-quality/verification.md.
 - [ ] T031 Validate the frozen human reference set, explicitly evaluate and run the adjudicated report per specs/006-verify-content-quality/contracts/benchmark.md. Record redacted SC-001–006 counts in specs/006-verify-content-quality/verification.md. Require detection ≥95%, false passes ≤5%, agreement ≥85%, 100% actionable non-passes and zero incorrect operational passes or publication changes. Leave this task open if human labels, adjudication or authorized provider access are unavailable. Never claim certification from simulated results. Obtain explicit defect decisions and human actionability reviews before certification.
 
+- [X] T032 Add an offline regression in apps/workers/checks/quality-claims.check.ts for the t031-40 false pass and a corrected pair. Verify one recording-client call per assessment, hard-failure precedence at the original scores, and handling of missing or inconclusive claim evidence.
+- [X] T033 Extend the offline regression for numbered source citations, paraphrased claim descriptions and structurally separate pair contradictions. Verify exact source-offset reconstruction and rejection of unknown passage IDs.
+- [X] T034 Add offline essential-coverage regressions for t031-21 and t031-27. Verify independent coverage for both texts, grounded omission findings, blocking PASSED above 85, hard-failure precedence and single-call evaluation.
+- [X] T035 Extend the t031-21 and t031-27 offline regressions for a shared source-first checklist. Verify that PRESENT cannot borrow a field from the other output or cite an excerpt absent from the selected field. Verify that required omissions still block a pass and optional detail can be omitted.
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

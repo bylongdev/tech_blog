@@ -3,7 +3,7 @@ import type { GeneratedArticleDto } from "./metadataArticleDTO.js";
 
 // Issue a new version for any change to the model, prompt, schema, weights or thresholds.
 export const QUALITY_RUBRIC = Object.freeze({
-	version: "quality-v1-gpt-4o-mini-2024-07-18",
+	version: "quality-v9-gpt-4o-mini-2024-07-18",
 	model: "gpt-4o-mini-2024-07-18",
 	weights: Object.freeze({ accuracy: 30, coverage: 25, relevance: 15, clarity: 15, conciseness: 10, language: 5 }),
 	passMinimum: 8500,
@@ -17,7 +17,7 @@ export const QUALITY_HARD_CODES = [
 
 export const QUALITY_FINDING_CODES = [
 	...QUALITY_HARD_CODES, "LOW_ACCURACY", "LOW_COVERAGE", "LOW_RELEVANCE", "LOW_CLARITY",
-	"LOW_CONCISENESS", "LOW_LANGUAGE", "LANGUAGE_UNCERTAIN",
+	"LOW_CONCISENESS", "LOW_LANGUAGE", "LANGUAGE_UNCERTAIN", "FACTUAL_UNCERTAINTY", "ESSENTIAL_COVERAGE_MISSING",
 ] as const;
 
 export const QUALITY_LANGUAGE_STATUSES = ["MATCH", "INDETERMINATE", "MISMATCH"] as const;

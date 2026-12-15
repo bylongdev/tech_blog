@@ -16,13 +16,24 @@ Require a closed structured response with exactly these fields. Validate again l
 
 | Field | Contract |
 | --- | --- |
+| claimChecks | Audit every nonblank Summary and TL;DR field before assigning scores. For each field return its individual assertions with SUPPORTED, CONTRADICTED, UNSUPPORTED or UNCERTAIN, a reason and source passage IDs where applicable. Use an empty array for a field without factual assertions. |
+| coverageChecks | Select one shared list of source ideas before checking generated text. Each idea requires a source passage ID and separate Summary and TL;DR decisions of PRESENT, MISSING or NOT_REQUIRED. Each text must have at least one required idea. A PRESENT decision cites an excerpt from a field in that text. A MISSING decision retains the source passage ID. Optional details and permitted short formats do not create omissions. |
 | summary, tldr | Each has integer accuracy, coverage, relevance, clarity, conciseness and language scores in [0,100]. |
 | languageStatus | MATCH, INDETERMINATE or MISMATCH. MISMATCH requires a wrong-language finding. |
-| findings | Array of target (summary, tldr or pair), field path, code, specific reason, evidence references and explicit absent-support explanation when no reference exists. Validate point indexes and source locations. |
+| findings | Array of ordinary findings with a field path, code, specific reason and source passage IDs. |
+| pairContradictions | Array of contradictions between the two generated texts with a TL;DR field, specific reason and source passage IDs where available. |
+
+The provider returns ordinary findings with one field and returns contradictions between the two texts as a separate array. Each contradiction identifies the TL;DR field. The worker assigns the summary as the other side and stores the standard pair finding. Conflicts with the source belong in the claim audit.
+
+Constrain provider field paths to the supplied pair. Send the verified body once as numbered passages. The title is passage 0. The provider cites the numbered passages, and the worker resolves each ID to its original UTF-16 offsets before storing the finding.
+
+The worker requires every audit field to be present. Supported and contradicted claims require a verified excerpt. Contradicted or unsupported claims produce hard findings. Uncertain claims and texts with no audited factual claims require review unless another rule already fails the pair. The audit shares the scorecard request. The worker stores its actionable findings in the existing result format.
+
+Verify PRESENT coverage excerpts against the selected generated field after normalizing Unicode and whitespace. Reject excerpts that belong only to the other text or that do not occur in the field. This check verifies that the referenced output text exists. The evaluator judges whether the excerpt conveys the source idea.
 
 Use bounded source locations in the title or body and field paths for pair conflicts. Reject empty reasons, nonexistent references and unsupported codes. Hard codes cover invented claims, material factual errors, distorted conclusions, unsupported certainty, pair contradictions and wrong language. Other findings identify deficient dimensions or language uncertainty. Require a reason for each below-threshold text and indeterminate language. Do not accept model totals or a verdict.
 
-Compute each total in hundredths as the sum of the six integer scores multiplied respectively by 30, 25, 15, 15, 10 and 5. First apply FAILED for any hard code or either total below 7000. Next apply NEEDS_REVIEW for indeterminate language or either total below 8500. Otherwise PASSED. All three valid outcomes end processing.
+Compute each total in hundredths as the sum of the six integer scores multiplied respectively by 30, 25, 15, 15, 10 and 5. First apply FAILED for any hard code or either total below 7000. Next apply NEEDS_REVIEW for indeterminate language, unresolved factual claims, essential source ideas missing from either text, or either total below 8500. Otherwise PASSED. All three valid outcomes end processing.
 
 ## Failure policy
 

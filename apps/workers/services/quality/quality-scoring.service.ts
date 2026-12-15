@@ -39,5 +39,8 @@ export function scoreQuality(evaluation: RawQualityEvaluation): QualityResult {
 	});
 	const [summaryTotal, tldrTotal] = totals;
 	const hasHardFailure = evaluation.findings.some(finding => HARD_CODES.has(finding.code));
-	return { ...evaluation, summaryTotal, tldrTotal, outcome: qualityOutcome(summaryTotal, tldrTotal, hasHardFailure, evaluation.languageStatus) };
+	const outcome = qualityOutcome(summaryTotal, tldrTotal, hasHardFailure, evaluation.languageStatus);
+	const blocksPass = evaluation.findings.some(finding =>
+		finding.code === "FACTUAL_UNCERTAINTY" || finding.code === "ESSENTIAL_COVERAGE_MISSING");
+	return { ...evaluation, summaryTotal, tldrTotal, outcome: outcome === "PASSED" && blocksPass ? "NEEDS_REVIEW" : outcome };
 }
