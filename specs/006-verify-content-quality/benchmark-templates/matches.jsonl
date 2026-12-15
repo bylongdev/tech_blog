@@ -1,0 +1,3 @@
+{"caseId":"example-fail-01","defectId":"copper-production-scope","decision":"MATCHED","findingIndex":0}
+{"caseId":"example-fail-01","defectId":"copper-read-percentage","decision":"MISSED","findingIndex":null}
+{"caseId":"example-fail-02","defectId":"kite-frankfurt-impact","decision":"MATCHED","findingIndex":0}

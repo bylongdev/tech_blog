@@ -7,3 +7,4 @@ export type { ArticleBodySource, BodyRejectionReason, ArticleBodyValidationResul
 export { normalizeArticleBody, validateArticleBody } from "./utils/article-body.helper.js";
 export type { PrepareSummaryInputDto, ReadySummaryInputDto, PreparedSummaryInputResult } from "./DTO/summary-input.dto.js";
 export type { ArticleVerificationDto } from "./DTO/article-verification.dto.js";
+export * from "./DTO/quality-assessment.dto.js";

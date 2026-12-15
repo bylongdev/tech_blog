@@ -54,7 +54,7 @@ function mutation(change: Change, row: LockedRow): Prisma.Sql {
 			const m = change.metadata;
 			return Prisma.sql`${RELEASE}, "approvedAt" = NULL, status = 'EXTRACTED', category = ${m.category}, "subCategory" = ${m.subCategory},
 				class = ${m.class}, event = ${m.event}, entities = ${m.entities}::text[], products = ${m.products}::text[],
-				summary = ${change.summary}, tldr = ${JSON.stringify(change.tldr)}::jsonb`;
+				summary = ${change.summary}, tldr = ${JSON.stringify(change.tldr)}::jsonb, "qualityRegistrationPending" = true`;
 		}
 	}
 }

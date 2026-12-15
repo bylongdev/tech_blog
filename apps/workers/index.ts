@@ -11,7 +11,7 @@ const aiEnabled = aiSetting === "true";
 
 if (aiEnabled) {
 	const { queueListener } = await import("./queues/queue-listener.js");
-	queueListener.start();
+	await queueListener.start();
 }
 
 /** Runs one worker cycle and schedules its successor after completion.

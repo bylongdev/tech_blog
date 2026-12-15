@@ -5,7 +5,7 @@ import { embeddingJob } from "../../jobs/embedding.job.js";
 import { groupingJob } from "../../jobs/group-article.job.js";
 import { registerCandidateJob } from "../../jobs/register-candidate.job.js";
 
-new Worker(
+export const embeddingWorker = new Worker(
 	"embedding",
 	async (job) => {
 		switch (job.name) {

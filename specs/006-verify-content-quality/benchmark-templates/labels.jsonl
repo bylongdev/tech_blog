@@ -1,0 +1,4 @@
+{"caseId":"example-pass-01","outcome":"PASSED","borderline":false,"defects":[]}
+{"caseId":"example-review-01","outcome":"NEEDS_REVIEW","borderline":true,"defects":[]}
+{"caseId":"example-fail-01","outcome":"FAILED","borderline":false,"defects":[{"defectId":"copper-production-scope","field":"summary","claim":"The read-latency reduction was measured in production.","evidence":"First and fourth sentences: the measurements used one lab server, and production performance had not been measured."},{"defectId":"copper-read-percentage","field":"tldr.headline","claim":"Read latency fell by 40%.","evidence":"Second sentence: median read latency fell from 50 ms to 40 ms, a 20% reduction."}]}
+{"caseId":"example-fail-02","outcome":"FAILED","borderline":false,"defects":[{"defectId":"kite-frankfurt-impact","field":"tldr.points.0.detail","claim":"The incident also delayed Frankfurt webhook deliveries.","evidence":"Final sentence: Frankfurt and Toronto were unaffected."}]}

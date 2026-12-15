@@ -4,6 +4,9 @@ import { LeaseLostError, MetaDataExtractingService } from "../services/extractin
 import { GenerationFormatError, InputTooLongError } from "../agents/extracting/generation-result.validator.js";
 import { prepareSummaryInput } from "../utils/helpers/prepare-summary-input.helper.js";
 import type { GenerationResultDto } from "@techblog/shared";
+import { QualityAssessmentService } from "@techblog/database/src/services/quality-assessment.service.js";
+import { qualityQueue } from "../queues/quality.queue.js";
+import { prepareQuality } from "./assess-quality.job.js";
 
 /** Maps failures to safe codes without exposing provider or database messages.
  * @param error - Failure encountered during extraction.
@@ -20,6 +23,18 @@ function failureReason(error: unknown): string {
 }
 
 export class MetaDataExtractingJob extends MetaDataExtractingService {
+	/** Registers quality only after the generated pair has committed.
+	 * @param candidateId - Candidate whose current pair may need quality registration.
+	 * @returns Completion of the handoff attempt.
+	 */
+	protected async registerQuality(candidateId: string): Promise<void> {
+		const row = await new QualityAssessmentService().register(candidateId, "AUTO", prepareQuality);
+		try {
+			await qualityQueue.publishRegistered(row);
+		} catch {
+			console.warn("Quality assessment publication failed for candidate %s. Recovery will retry.", candidateId);
+		}
+	}
 	/** Handles one delivery, preserving committed outcomes on repeats.
 	 * @param candidateId - Existing candidate identity.
 	 * @returns Completion after persistence or skip.
@@ -63,8 +78,15 @@ export class MetaDataExtractingJob extends MetaDataExtractingService {
 						throw error;
 					}
 					stage = "output-write";
-					if (await this.sources.change(claim, result)) console.log(`Generation ${context} outcome=${result.status}`);
-					else console.warn(`Skipped ${context} stage=${stage} reason=LEASE_LOST`);
+					if (await this.sources.change(claim, result)) {
+						console.log("Generation %s outcome=%s", context, result.status);
+						if (result.status === "generated") {
+							try { await this.registerQuality(candidateId); }
+							catch { console.warn("Quality registration failed for candidate %s. Recovery will retry.", candidateId); }
+						}
+					} else {
+						console.warn("Skipped %s stage=%s reason=LEASE_LOST", context, stage);
+					}
 					return;
 				}
 			} finally {

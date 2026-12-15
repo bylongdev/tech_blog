@@ -6,6 +6,9 @@
 		"dev": "tsx ./index.ts",
 		"queue:listen": "tsx ./queues/queue-listener.ts",
 		"source:register": "tsx ./jobs/register-sources.job.ts",
+		"quality:benchmark": "tsx ./jobs/benchmark-quality.job.ts",
+		"quality:request": "tsx ./jobs/request-quality.job.ts",
+		"quality:check": "tsx ./checks/quality-check.ts",
 		"images": "tsx ./image-worker.ts",
 		"images:request": "tsx ./jobs/request-article-images.job.ts"
 	},

@@ -125,6 +125,8 @@ model ArticleCandidate {
   formatFailureCount Int @default(0)
   notSummarizableReason String?
   notSummarizableAt DateTime?
+  qualityRegistrationPending Boolean @default(false)
+  qualityAssessments QualityAssessment[]
   rejectionReason String?
   rejectedAt DateTime?
 
@@ -132,6 +134,7 @@ model ArticleCandidate {
   updatedAt DateTime @updatedAt
 
   @@index([groupId])
+  @@index([qualityRegistrationPending, id])
 }
 
 model ArticleGroup {
@@ -221,4 +224,49 @@ enum CandidateStatus {
 enum UserRole {
   ADMIN
   USER
+}
+
+model QualityAssessment {
+  id             String           @id @default(cuid())
+  candidateId    String
+  candidate      ArticleCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  inputHash      String
+  rubricVersion  String
+  origin         QualityOrigin
+  state          QualityState
+  attempts       Int              @default(0)
+  nextAttemptAt  DateTime?
+  leaseToken     String?
+  leaseExpiresAt DateTime?
+  result         Json?
+  outcome        QualityOutcome?
+  completedAt    DateTime?
+  reasonCode     String?          @db.VarChar(32)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([candidateId, inputHash, rubricVersion])
+  @@index([state, nextAttemptAt])
+  @@index([state, leaseExpiresAt])
+}
+
+enum QualityOrigin {
+  AUTO
+  OPERATOR
+}
+
+enum QualityState {
+  PENDING
+  IN_FLIGHT
+  RETRY_WAIT
+  COMPLETED
+  ERROR
+  SKIPPED
+  STALE
+}
+
+enum QualityOutcome {
+  PASSED
+  NEEDS_REVIEW
+  FAILED
 }
