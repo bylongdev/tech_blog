@@ -127,6 +127,14 @@ model ArticleCandidate {
   notSummarizableAt DateTime?
   qualityRegistrationPending Boolean @default(false)
   qualityAssessments QualityAssessment[]
+  schemaRegistrationPending Boolean @default(false)
+  schemaRunId String?
+  schemaAttempts Int @default(0)
+  schemaDueAt DateTime?
+  schemaToken String?
+  schemaExpiresAt DateTime?
+  schemaError String? @db.VarChar(32)
+  schemaChecks SummarySchemaCheck[]
   rejectionReason String?
   rejectedAt DateTime?
 
@@ -135,6 +143,42 @@ model ArticleCandidate {
 
   @@index([groupId])
   @@index([qualityRegistrationPending, id])
+  @@index([schemaRegistrationPending, id])
+  @@index([schemaRegistrationPending, schemaDueAt, id])
+  @@index([schemaRegistrationPending, schemaExpiresAt, id], map: "ArticleCandidate_schema_lease_idx")
+}
+
+enum SummarySchemaState {
+  PENDING
+  RUNNING
+  RETRY_WAIT
+  VALID
+  INVALID
+  SKIPPED
+  ERROR
+}
+
+model SummarySchemaCheck {
+  id             String             @id @default(cuid())
+  candidateId    String
+  candidate      ArticleCandidate   @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  pairHash       String
+  rulesVersion   String
+  state          SummarySchemaState
+  runId          String
+  attempts       Int                @default(0)
+  dueAt          DateTime?
+  leaseToken     String?
+  leaseExpiresAt DateTime?
+  reasonCode     String?            @db.VarChar(32)
+  fieldPath      String?            @db.VarChar(64)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  finishedAt     DateTime?
+
+  @@unique([candidateId, pairHash])
+  @@index([state, dueAt])
+  @@index([state, leaseExpiresAt])
 }
 
 model ArticleGroup {

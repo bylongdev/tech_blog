@@ -1,6 +1,8 @@
 /** Validates combined output independently of provider-side schema enforcement. */
 import { ARTICLE_CATEGORIES, ARTICLE_CLASSES, type GeneratedArticleDto, type GenerationResultDto } from "@techblog/shared";
 
+import { checkSavedPair } from "../../utils/helpers/summary-schema.helper.js";
+
 export class GenerationFormatError extends Error {}
 export class InputTooLongError extends Error {}
 
@@ -36,11 +38,7 @@ function names(values: unknown): boolean {
  * @returns Whether both persisted texts are usable.
  */
 export function isUsableGeneratedPair(pair: { summary: unknown; tldr: unknown }): pair is Pick<GeneratedArticleDto, "summary" | "tldr"> {
-	const { summary, tldr } = pair;
-	return text(summary) && exact(tldr, ["headline", "context", "points"])
-		&& text(tldr.headline) && typeof tldr.context === "string"
-		&& Array.isArray(tldr.points) && tldr.points.length <= 3
-		&& tldr.points.every(point => exact(point, ["label", "detail"]) && text(point.label) && text(point.detail));
+	return checkSavedPair(pair).state === "VALID";
 }
 
 /** Validates all generated fields before headline normalization.

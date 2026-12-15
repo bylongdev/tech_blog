@@ -1,4 +1,4 @@
-/** Runs RSS ingestion cycles and starts the optional AI workers. */
+/** Runs RSS ingestion, local schema recovery and optional AI workers. */
 import { registerSources } from "./jobs/register-sources.job.js";
 import { fetchSources } from "./jobs/fetch-sources.job.js";
 
@@ -9,10 +9,8 @@ if (aiSetting !== "true" && aiSetting !== "false") {
 }
 const aiEnabled = aiSetting === "true";
 
-if (aiEnabled) {
-	const { queueListener } = await import("./queues/queue-listener.js");
-	await queueListener.start();
-}
+const { queueListener } = await import("./queues/queue-listener.js");
+await queueListener.start();
 
 /** Runs one worker cycle and schedules its successor after completion.
  * @returns A promise that resolves after the next cycle is scheduled.

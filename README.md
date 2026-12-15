@@ -62,7 +62,7 @@ Useful commands:
 
 For host-based development, install dependencies with `pnpm install`, configure the variables shown in `.env.example`, generate the Prisma client with `pnpm db:generate`, and run migrations with `pnpm db:migrate`.
 
-Set `WORKER_AI_ENABLED=false` for RSS-only ingestion. The worker stores standardized articles in PostgreSQL with `OPENAI_API_KEY` unset and skips AI queues and candidate requeueing. The default `true` keeps metadata extraction enabled. The first ingestion cycle starts with the worker. Each following cycle starts five minutes after the previous worker cycle ends.
+Set `WORKER_AI_ENABLED=false` for RSS ingestion and local schema checks without AI. The worker stores standardized articles in PostgreSQL with `OPENAI_API_KEY` unset and skips AI queues and candidate requeueing. The default `true` keeps metadata extraction enabled. The first ingestion cycle starts with the worker. Each following cycle starts five minutes after the previous worker cycle ends.
 
 Every new article requires a usable publisher body and its verified origin: RSS `content:encoded` or native Atom `content`. RSS description, Atom summary, snippets, and title do not replace body. Ingestion cleans publisher markup once, rejects missing/unverified/empty/navigation-only bodies before storing a `RawArticle` or creating candidate/AI work, and records safe rejection codes with source and entry position. Valid siblings and independent sources continue. A fetched batch with rejected entries is `PARTIAL`, even when no articles are stored; an empty feed remains `SUCCESS`.
 
@@ -88,18 +88,21 @@ The migration leaves historical and new candidates unverified. An empty feed is 
 
 Keep public traffic isolated while applying the forward migration, generating the Prisma client and replacing every worker and backend instance. Deploy the frontend after the management API supports `isVerified`. Clear cached reader responses and verify the empty unapproved feed, pagination and role checks using the [005 guide](specs/005-article-visibility/quickstart.md) before reopening. Keep approval disabled until all writers invalidate it atomically on content replacement or removal. If rollback is necessary, isolate readers and pause approvals until compatible builds are restored.
 
-### Summary and TL;DR quality assessment
+### Summary and TL;DR schema checks (006)
 
-With AI workers enabled, each newly committed summary and TL;DR is assessed together against the verified publisher title and body. PostgreSQL tracks the exact input version and rubric, separate scores for both texts and the pair's outcome. Quality outcomes are advisory. The worker never uses them to approve, retract or regenerate an article.
+A successful 004 save schedules a local check of the stored Summary and TL;DR. The worker checks required fields, types and up to three points without calling an AI provider. Both worker entry points recover pending work on startup and every minute, including with `WORKER_AI_ENABLED=false`. No historical backfill runs.
 
-The queue is `article-quality` and carries only the assessment ID. The listener recovers due assessments and post-commit registration flags at startup and every 60 seconds. Each assessment reserves at most three requests. Transient provider errors and invalid scorecards can retry after 5 and 30 seconds, or later when the provider requests a longer delay. An expired lease with an uncertain call becomes `UNKNOWN_COMPLETION`. Repeating the command for the same input and rubric reuses the existing state, including terminal errors. A queue outage leaves committed work available for recovery.
+- `pnpm wk:schema:request --candidate-id <id>` checks one historical pair or restarts a failed stage. Repeated requests reuse completed decisions for identical data under unchanged rules.
+- `pnpm wk:schema:status --candidate-id <id>` reads version history. The current entry includes its stage, attempts and safe reason or field path.
+- `pnpm wk:schema:check --pure` runs offline checks. For the single-command integration check use the [disposable setup](specs/006-verify-content-quality/quickstart.md).
 
-- Run `pnpm wk:quality:request --candidate-id <id>` to assess one historical candidate. The command reports its assessment ID, state and bounded reason when applicable. There is no historical backfill.
-- Run `pnpm wk:quality:check` for controlled evaluator and benchmark checks. For disposable PostgreSQL and Redis checks, use the [archived quality quickstart](specs/006-verify-content-quality/archive/quality/quickstart.md).
-- Set `QUALITY_BENCHMARK_DIR` to a private absolute directory outside the checkout. Use `pnpm wk:quality:benchmark validate`, `evaluate` or `report`. Only `evaluate` calls the provider. Preserve the hidden `.quality-run` directory to resume safely. Model results and human judgments remain in the private directory.
-- `WORKER_AI_ENABLED=false` excludes quality assessment and the other AI workers. Enabled consumers and explicit paid evaluation use `OPENAI_API_KEY`.
+Only a current `VALID` pair may be used by dependent worker steps. `INVALID` identifies a structural issue and `SKIPPED` indicates absent generation or superseded work. Registration and validation each have three attempts across restarts. Transient failures become eligible again after 5 and 30 seconds. Permanent or exhausted failures yield `ERROR` and wait for an explicit request. Invalid content is never automatically repaired or regenerated. Publication still requires separate 005 approval.
 
-Before rollout, drain all existing 004 extraction writers. Apply the additive migration, regenerate the Prisma client for host development and start the updated worker. Verify a newly committed pair receives an assessment and a historical pair remains idle until requested. If reverting workers, pause the quality listener and keep its tables and registration flags. On resuming 006, recover flagged pairs and due work. Pairs generated by old writers during the rollback window lack registration flags. Reconcile those by explicitly requesting the verified candidate IDs from that window.
+#### Switching from AI assessment
+
+Stop old producers and recovery. Globally pause the BullMQ `article-quality` queue, let active jobs finish and retire old listeners. Preserve waiting jobs, flags and results. Apply the forward migration, regenerate the Prisma client and start updated workers. Verify new generation schedules only schema checks and the old queue stays paused after restart. AI assessment requests and benchmark evaluation are disabled. Archived benchmark validation and reporting remain available offline.
+
+For rollback stop schema writers and consumers while preserving both histories. Keep legacy AI publishers and recovery disabled and the queue paused. Reconcile any pairs written without registration during the transition by explicit candidate ID before dependent processing resumes.
 
 ### Download article images in the background
 

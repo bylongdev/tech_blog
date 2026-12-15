@@ -4,9 +4,7 @@ import { LeaseLostError, MetaDataExtractingService } from "../services/extractin
 import { GenerationFormatError, InputTooLongError } from "../agents/extracting/generation-result.validator.js";
 import { prepareSummaryInput } from "../utils/helpers/prepare-summary-input.helper.js";
 import type { GenerationResultDto } from "@techblog/shared";
-import { QualityAssessmentService } from "@techblog/database/src/services/quality-assessment.service.js";
-import { qualityQueue } from "../queues/quality.queue.js";
-import { prepareQuality } from "./assess-quality.job.js";
+import { schemaJob } from "./check-summary-schema.job.js";
 
 /** Maps failures to safe codes without exposing provider or database messages.
  * @param error - Failure encountered during extraction.
@@ -23,17 +21,12 @@ function failureReason(error: unknown): string {
 }
 
 export class MetaDataExtractingJob extends MetaDataExtractingService {
-	/** Registers quality only after the generated pair has committed.
-	 * @param candidateId - Candidate whose current pair may need quality registration.
-	 * @returns Completion of the handoff attempt.
+	/** Checks only the committed pair. Failed handoff leaves durable work.
+	 * @param candidateId - Candidate with a new generated pair.
+	 * @returns Completion of the immediate attempt.
 	 */
-	protected async registerQuality(candidateId: string): Promise<void> {
-		const row = await new QualityAssessmentService().register(candidateId, "AUTO", prepareQuality);
-		try {
-			await qualityQueue.publishRegistered(row);
-		} catch {
-			console.warn("Quality assessment publication failed for candidate %s. Recovery will retry.", candidateId);
-		}
+	protected async registerSchema(candidateId: string): Promise<void> {
+		await schemaJob.request(candidateId, false);
 	}
 	/** Handles one delivery, preserving committed outcomes on repeats.
 	 * @param candidateId - Existing candidate identity.
@@ -81,8 +74,8 @@ export class MetaDataExtractingJob extends MetaDataExtractingService {
 					if (await this.sources.change(claim, result)) {
 						console.log("Generation %s outcome=%s", context, result.status);
 						if (result.status === "generated") {
-							try { await this.registerQuality(candidateId); }
-							catch { console.warn("Quality registration failed for candidate %s. Recovery will retry.", candidateId); }
+							try { await this.registerSchema(candidateId); }
+							catch { console.warn("Schema handoff failed for candidate %s. Recovery will retry.", candidateId); }
 						}
 					} else {
 						console.warn("Skipped %s stage=%s reason=LEASE_LOST", context, stage);

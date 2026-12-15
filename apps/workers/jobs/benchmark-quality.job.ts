@@ -6,8 +6,7 @@ import dotenv from "dotenv";
 import { BenchmarkError, loadBenchmark } from "../services/quality/benchmark-input.service.js";
 import { benchmarkReport, benchmarkResultHash, loadAdjudication } from "../services/quality/benchmark-report.service.js";
 import { BenchmarkRun } from "../services/quality/benchmark-run.service.js";
-import { requireQualityAi } from "../config/quality-worker.config.js";
-import { qualityEvaluator } from "../services/quality/quality-evaluation.service.js";
+import { requireQualityAssessment, requireQualityAi } from "../config/quality-worker.config.js";
 
 dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)), quiet: true });
 
@@ -17,6 +16,7 @@ dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)), 
  */
 async function main(args: string[]): Promise<void> {
 	const [mode] = args[0] === "--" ? args.slice(1) : args;
+	if (mode === "evaluate") requireQualityAssessment();
 	if ((args[0] === "--" ? args.length !== 2 : args.length !== 1) || !["validate", "evaluate", "report"].includes(mode)) {
 		throw new BenchmarkError("Usage: pnpm wk:quality:benchmark validate|evaluate|report");
 	}
@@ -39,6 +39,7 @@ async function main(args: string[]): Promise<void> {
 	}
 	if (mode === "evaluate") {
 
+		const { qualityEvaluator } = await import("../services/quality/quality-evaluation.service.js");
 		const evaluate = qualityEvaluator();
 		for (const item of input.cases) await run.evaluate(item, evaluate);
 	}
@@ -60,7 +61,7 @@ async function main(args: string[]): Promise<void> {
 try {
 	await main(process.argv.slice(2));
 } catch (error) {
-	const safe = ["WORKER_AI_DISABLED", "OPENAI_API_KEY_REQUIRED", "WORKER_AI_ENABLED must be true or false."];
+	const safe = ["QUALITY_ASSESSMENT_PAUSED", "WORKER_AI_DISABLED", "OPENAI_API_KEY_REQUIRED", "WORKER_AI_ENABLED must be true or false."];
 	console.error(error instanceof BenchmarkError || error instanceof Error && safe.includes(error.message)
 		? error.message : "QUALITY_BENCHMARK_OPERATION_FAILED");
 	process.exitCode = 1;

@@ -4,7 +4,7 @@ import { QualityAssessmentService } from "@techblog/database/src/services/qualit
 import { AssessQualityJob, prepareQuality } from "../../jobs/assess-quality.job.js";
 import { QUALITY_JOB, QUALITY_QUEUE, qualityQueue, type QualityQueue } from "../quality.queue.js";
 import { redisConfig } from "../connection.js";
-import { requireQualityAi } from "../../config/quality-worker.config.js";
+import { requireQualityAssessment, requireQualityAi } from "../../config/quality-worker.config.js";
 
 const SWEEP_INTERVAL_MS = 60_000;
 
@@ -35,6 +35,7 @@ export class QualityWorker {
 	 * @returns No value.
 	 */
 	start(): void {
+		requireQualityAssessment();
 		if (this.consumer) return;
 		requireQualityAi();
 		const handler = new AssessQualityJob(this.store, undefined, this.queue);
@@ -63,6 +64,7 @@ export class QualityWorker {
 	 * @returns Completion of the current sweep.
 	 */
 	async recover(): Promise<void> {
+		if (this.queue === qualityQueue) requireQualityAssessment();
 		const results = await Promise.allSettled([this.store.expire(), this.publishDue(), this.registerFlagged()]);
 		for (const [index, result] of results.entries()) {
 			if (result.status === "rejected") {

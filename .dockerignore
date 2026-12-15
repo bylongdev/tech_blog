@@ -14,3 +14,7 @@ node_modules
 .local-artifacts/004-summary/
 .local-artifacts/005-visibility/
 postgres-backup.sql
+**/dist
+**/build
+Dockerfile*
+.dockerignore

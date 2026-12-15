@@ -5,7 +5,7 @@ import { isUsableGeneratedPair } from "../agents/extracting/generation-result.va
 import { prepareSummaryInput } from "../utils/helpers/prepare-summary-input.helper.js";
 import { qualityEvaluator, qualityFailure, type QualityEvaluator } from "../services/quality/quality-evaluation.service.js";
 import { qualityQueue } from "../queues/quality.queue.js";
-import { qualityAiEnabled } from "../config/quality-worker.config.js";
+import { qualityAiEnabled, requireQualityAssessment } from "../config/quality-worker.config.js";
 
 const INELIGIBLE = new Set(["FORMAT_FAILED", "INPUT_TOO_LONG", "NOT_SUMMARIZABLE", "REJECTED"]);
 
@@ -45,6 +45,8 @@ export class AssessQualityJob {
 	 * @returns Completion of one reservation, or a duplicate or stale skip.
 	 */
 	async run(id: string): Promise<void> {
+		// Offline checks inject both the recording evaluator and a simulated queue.
+		if (!this.evaluate || this.queue === qualityQueue) requireQualityAssessment();
 		if (!qualityAiEnabled()) return;
 		this.evaluate ??= qualityEvaluator();
 		let stage = "reserve";

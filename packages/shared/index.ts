@@ -8,3 +8,4 @@ export { normalizeArticleBody, validateArticleBody } from "./utils/article-body.
 export type { PrepareSummaryInputDto, ReadySummaryInputDto, PreparedSummaryInputResult } from "./DTO/summary-input.dto.js";
 export type { ArticleVerificationDto } from "./DTO/article-verification.dto.js";
 export * from "./DTO/quality-assessment.dto.js";
+export * from "./DTO/summary-schema.dto.js";

@@ -115,13 +115,16 @@ export async function checkQualityStorage(): Promise<void> {
 			/** Simulates one successful generation. @returns Controlled pair. */
 			protected override async generate(): Promise<GenerationResultDto> { generations++; return freshPair; }
 			/** Simulates a post-commit registration interruption. @returns Rejected handoff. */
-			protected override async registerQuality(): Promise<void> { throw new Error("Controlled registration interruption"); }
+			protected override async registerSchema(): Promise<void> { throw new Error("Controlled registration interruption"); }
 		}
 		const automaticId = await candidate("automatic");
 		const interrupted = new InterruptedRegistration();
 		await interrupted.extract(automaticId);
 		await interrupted.extract(automaticId);
 		assert.equal(generations, 1);
+		assert(!(await store.flagged(prefix)).includes(automaticId));
+		// Simulate a registration flag left by a pre-cutover generation.
+		await prisma.articleCandidate.update({ where: { id: automaticId }, data: { qualityRegistrationPending: true } });
 		assert((await store.flagged(prefix)).includes(automaticId));
 		assert.equal(await store.current(automaticId), null);
 		const recovery = new QualityAssessmentService();

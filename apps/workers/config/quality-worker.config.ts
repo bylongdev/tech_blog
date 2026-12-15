@@ -1,5 +1,12 @@
 /** Validates AI mode and credentials before any AI consumers or operator calls start. */
 
+/** Blocks legacy quality operations independently of generation and embedding.
+ * @returns Never returns during the schema-only rollout.
+ */
+export function requireQualityAssessment(): void {
+	throw new Error("QUALITY_ASSESSMENT_PAUSED");
+}
+
 /** Reads the worker's AI mode from the environment.
  * @returns Whether AI work is enabled.
  */

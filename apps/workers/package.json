@@ -8,6 +8,9 @@
 		"source:register": "tsx ./jobs/register-sources.job.ts",
 		"quality:benchmark": "tsx ./jobs/benchmark-quality.job.ts",
 		"quality:request": "tsx ./jobs/request-quality.job.ts",
+		"schema:check": "tsx ./checks/summary-schema-check.ts",
+		"schema:request": "tsx ./jobs/request-summary-schema.job.ts request",
+		"schema:status": "tsx ./jobs/request-summary-schema.job.ts status",
 		"quality:check": "tsx ./checks/quality-check.ts",
 		"images": "tsx ./image-worker.ts",
 		"images:request": "tsx ./jobs/request-article-images.job.ts"

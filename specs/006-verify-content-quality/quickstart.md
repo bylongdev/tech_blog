@@ -29,7 +29,7 @@ pnpm --filter @techblog/database prisma validate
 pnpm --filter @techblog/database prisma migrate deploy
 pnpm --filter @techblog/database prisma migrate status
 pnpm db:generate
-pnpm exec tsc --noEmit --ignoreConfig --module nodenext --moduleResolution nodenext --target esnext --types node --strict --skipLibCheck apps/workers/jobs/check-summary-schema.job.ts apps/workers/jobs/request-summary-schema.job.ts apps/workers/checks/summary-schema-check.ts
+pnpm exec tsc --noEmit --ignoreConfig --module nodenext --moduleResolution nodenext --target esnext --types node --strict --skipLibCheck apps/workers/jobs/check-summary-schema.job.ts apps/workers/jobs/request-summary-schema.job.ts apps/workers/checks/summary-schema-check.ts apps/workers/index.ts apps/workers/queues/queue-listener.ts apps/workers/jobs/benchmark-quality.job.ts apps/workers/jobs/request-quality.job.ts
 pnpm wk:schema:check
 ```
 
