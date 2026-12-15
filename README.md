@@ -95,7 +95,7 @@ With AI workers enabled, each newly committed summary and TL;DR is assessed toge
 The queue is `article-quality` and carries only the assessment ID. The listener recovers due assessments and post-commit registration flags at startup and every 60 seconds. Each assessment reserves at most three requests. Transient provider errors and invalid scorecards can retry after 5 and 30 seconds, or later when the provider requests a longer delay. An expired lease with an uncertain call becomes `UNKNOWN_COMPLETION`. Repeating the command for the same input and rubric reuses the existing state, including terminal errors. A queue outage leaves committed work available for recovery.
 
 - Run `pnpm wk:quality:request --candidate-id <id>` to assess one historical candidate. The command reports its assessment ID, state and bounded reason when applicable. There is no historical backfill.
-- Run `pnpm wk:quality:check` for controlled evaluator and benchmark checks. For disposable PostgreSQL and Redis checks, use the [006 quickstart](specs/006-verify-content-quality/quickstart.md).
+- Run `pnpm wk:quality:check` for controlled evaluator and benchmark checks. For disposable PostgreSQL and Redis checks, use the [archived quality quickstart](specs/006-verify-content-quality/archive/quality/quickstart.md).
 - Set `QUALITY_BENCHMARK_DIR` to a private absolute directory outside the checkout. Use `pnpm wk:quality:benchmark validate`, `evaluate` or `report`. Only `evaluate` calls the provider. Preserve the hidden `.quality-run` directory to resume safely. Model results and human judgments remain in the private directory.
 - `WORKER_AI_ENABLED=false` excludes quality assessment and the other AI workers. Enabled consumers and explicit paid evaluation use `OPENAI_API_KEY`.
 

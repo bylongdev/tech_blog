@@ -1,8 +1,8 @@
-# Specification Quality Checklist: Verify Summary and TL;DR Quality
+# Specification Quality Checklist: Validate Summary and TL;DR Schema
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning.
 
-**Created**: 2026-12-15
+**Created**: 2026-12-16
 
 **Feature**: [Specification](../spec.md)
 
@@ -33,5 +33,4 @@
 
 ## Notes
 
-- Reviewed worker scope, score boundaries, hard failures, operational isolation, independent publication approval and benchmark denominators against the feature template and project constitution.
-- This checklist covers specification readiness. Benchmark performance remains unmeasured. Define the held-out sample size and sampling mix before evaluating the worker.
+- Reviewed the saved pair rules against 004, including empty context, exact fields and point limits. Confirmed deterministic outcomes, safe diagnostics and independent publication approval. This checklist covers specification readiness only.

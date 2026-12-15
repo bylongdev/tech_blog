@@ -1,31 +1,24 @@
-# Quality assessment data model
+# Saved pair validation
 
-## Ownership and identity
+## Identity and storage
 
-Add QualityAssessment in packages/database/prisma/schema.prisma via a forward migration. Each ArticleCandidate has zero or more assessments. Use its ID as a foreign key with cascading deletion to preserve existing delete behavior. No backfill. Neither RawArticle nor candidate approval, generation fields or status are written by the assessor.
+Add ArticleCandidate.schemaRegistrationPending, required boolean default false indexed with id. Do not backfill. Keep qualityRegistrationPending and QualityAssessment untouched by schema processing. Persist registration on ArticleCandidate with a run token, attempts (integer 0–3, default 0), nullable due time, lease expiry, claim token and safe error code. Index pending work by due time and id. Terminal registration ERROR blocks consumption and automatic claims.
 
-Add ArticleCandidate.qualityRegistrationPending (required Boolean, default false) with an index on (qualityRegistrationPending, id). Existing rows stay false. Exclude the flag from the input hash. Only the winning 004 write sets it true alongside the pair. A rolled-back write leaves no new work.
+Add SummarySchemaCheck with a cascading ArticleCandidate foreign key. Store one latest row per unique (candidateId, pairHash). Hash canonical UTF-8 JSON of the exact stored summary and tldr with SHA-256. Sort object keys recursively, preserve array order, unexpected fields, nulls, types and whitespace. Exclude status, timestamps, approval, source and metadata. Treat stored missing nullable fields as null. Never duplicate article text in results.
 
-| Field group | Constraints |
+| Field group | Invariant |
 | --- | --- |
-| id, candidateId, inputHash, rubricVersion | Opaque primary key. Unique (candidateId, inputHash, rubricVersion). All required. |
-| origin, state | AUTO or OPERATOR. Required lifecycle state below. Index (state, nextAttemptAt) and (state, leaseExpiresAt). |
-| attempts, nextAttemptAt | Integer 0–3 initially 0. A due time is required for queued work. Duplicates cannot reset attempts. |
-| leaseToken, leaseExpiresAt | Both present only during IN_FLIGHT. Use the database clock and a fresh token per claim. |
-| result, outcome, completedAt | All present only for COMPLETED. Validated JSON holds both six-dimension cards, totals in hundredths, findings and language decision. Outcome is PASSED, NEEDS_REVIEW or FAILED. |
-| reasonCode, createdAt, updatedAt | Bounded reason for retry, error, skip or stale state. Required timestamps. No raw provider errors or article copies. |
+| id, candidateId, pairHash, rulesVersion | Required. Version the shared rules. A rule change requires a new check before reuse |
+| state | PENDING, RUNNING, RETRY_WAIT, VALID, INVALID, SKIPPED or ERROR |
+| runId, attempts | Fresh run identity on explicit rerun. Count 0–3 persisted across restarts |
+| dueAt, leaseToken, leaseExpiresAt | Due time only for queued work. Token and expiry only for RUNNING. Index state with due and expiry separately |
+| reasonCode, fieldPath | Safe reason for INVALID, SKIPPED, ERROR and retry. Require path for INVALID. No user-controlled keys or values in diagnostics |
+| createdAt, updatedAt, finishedAt | Completion timestamp only for terminal results |
 
-Compute SHA-256 over canonical UTF-8 JSON with fixed field order covering raw ID, title, original link, body origin, committed body, summary and complete TL;DR (headline, context, ordered label/detail points). Preserve exact values and nulls. Use the same shared helper in both entry paths and all comparisons. A malformed historical pair gets a stable digest of the actual stored fields before validation. The rubric identifier pins weights, thresholds, instructions, evaluator model and schema. A changed rubric does not initiate bulk reassessment.
+## Transitions
 
-## State transitions
-
-1. Lock candidate and raw input consistently. After 004 commits, AUTO registration locks and rereads the current flagged pair. Ignore already cleared flags. In a separate transaction create or reuse its assessment and clear the flag together. Registration failure rolls back only this transaction. Retry flagged rows at startup and during sweeps. Never clear a replacement's flag from an older snapshot. Dispatch by ID only after registration commits. Explicit single-ID requests register OPERATOR work. Concurrent requests converge on the unique row. Reuse completed results. Return existing terminal errors without silently starting another run.
-2. Check 003 provenance and ready body, 004 usable pair and absence of a terminal non-generation outcome. Missing or invalid inputs become SKIPPED with a reason and zero calls. Missing IDs return an explicit error. Processing-only changes such as embedding do not invalidate a usable pair.
-3. Publish due PENDING or RETRY_WAIT IDs. In a short transaction, recheck eligibility, version and attempts, atomically increment attempts and acquire IN_FLIGHT ownership. Competing or repeated jobs without a valid claim exit. No open transaction across inference.
-4. Apply [retry rules](contracts/worker.md). For a retryable error below the cap store RETRY_WAIT, next due time and reason. Otherwise store ERROR. Clear ownership on every exit. A sweeper converts expired IN_FLIGHT rows to ERROR with UNKNOWN_COMPLETION, never directly to another call.
-5. For a valid result lock the candidate, raw row and assessment in the same order as registration. Require unchanged inputs and active rubric, live token, expected attempt and unexpired lease in the write. Atomically store the full validated result and COMPLETED. Losing writes cannot modify a winner. A superseded active input becomes STALE without a decision. A previously completed assessment is historical whenever the current identity differs. If identical content returns, reuse its completed record. Reactivate an identical STALE row only on a new eligible trigger and only if no call was reserved. Otherwise report an operational conflict.
-6. On commit uncertainty reread by identity. Accept an already committed matching result. While live, retry only the same validated write. If persistence remains unavailable log a safe error and let expiry finalize the unresolved reservation. Never turn a storage failure into a new AI request.
-
-## Reference data
-
-Keep the benchmark outside operational tables. Case ID links blinded input to a private human label and an optional list of unique defect IDs, affected fields, claims and reference evidence. The [benchmark contract](contracts/benchmark.md) defines validation and reporting.
+1. A winning 004 generated write sets the schema flag in the same mutation. After commit, lock the candidate and reread its pair. Create or reuse work and clear the flag together. Initialize a new registration run on a winning write. Before registration, independently commit a due claim with a fresh token, increment attempts and set a 60-second lease. Require the same run and live claim to commit. On transient failure or lease expiry, retain the flag and retry after 5 then 30 seconds. On third failure or permanent fault set registration ERROR and stop automatic claims. Only an explicit request restarts that failed run. Discovery uses a wrapping ID cursor, skips exhausted or leased work and never resets counts. If the store is unavailable before reservation, no registration starts. Reconcile uncertain commits by rereading persisted state. Never rerun generation.
+2. A single-ID request uses the same registration rules without scanning old articles. EXTRACTED, EMBEDDED, GROUPED and PROCESSED represent generated states. Validate missing fields as INVALID in those states. Known failed, pending or skipped generation yields SKIPPED. Recheck if eligibility changes. Missing IDs or unreadable inputs without identity return a safe operational error without fabricating a pair.
+3. Claim due work atomically using database time, increment attempts and assign a unique 60-second lease. Validate outside the claim transaction. Competing claims exit. Transient failures and expired leases consume the reserved attempt and schedule retries after 5 then 30 seconds. After attempt three or permanent failure record ERROR. Explicit rerun starts a fresh run. Never auto-retry INVALID. Validation has its own budget independent of registration.
+4. Lock candidate then check row before completion. Require matching run, lease, unexpired ownership, rules, eligibility and pair identity. On replacement discard late decisions, release obsolete work as SKIPPED with SUPERSEDED and preserve previously completed history. Never overwrite a newer winner. Repeated requests converge on active work. On A → B → A, reuse a completed VALID or INVALID only if rules match. Reopen SKIPPED/SUPERSEDED or outdated decisions under a fresh run on the same row. Never automatically reopen ERROR, even after a rule change. Reject late writes using the prior run token.
+5. Currentness is derived. In a consistent read compare the present eligible pair and active rules to the saved VALID result. Block while registration is pending or in ERROR. Return only that checked snapshot. Recheck identity before any later dependent write. No candidate approval or status changes.

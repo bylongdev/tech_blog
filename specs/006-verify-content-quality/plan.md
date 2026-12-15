@@ -1,54 +1,49 @@
-# Implementation Plan: Verify Summary and TL;DR Quality
+# Implementation Plan: Validate Summary and TL;DR Schema
 
-**Target branch** `codex/006-verify-content-quality` | **Date** 2026-12-15 | **Spec** [006](spec.md)
+**Target branch** `codex/006-validate-summary-schema` | **Date** 2026-12-16 | **Spec** [006](spec.md)
 
 ## Summary
 
-Assess newly generated pairs automatically and historical pairs only on explicit request. Keep the assessment independent of 004 generation status and 005 publication approval. The worker obtains two scorecards in one request per attempt, computes one deterministic outcome and persists it for the exact input and rubric. Verify editorial performance separately against human judgments.
+Validate the saved 004 pair deterministically. Keep a versioned result, recover interrupted checks and restrict dependent worker reads to current VALID pairs. Pause the earlier AI assessment workflow. Preserve generation and 005 publication behavior. Track registration and validation attempts independently across restarts. Apply the returning-pair policy in [data model](data-model.md).
 
 ## Technical Context
 
-| Area | Decision |
+| Area | Choice |
 | --- | --- |
-| Language and platform | Node.js 22 project runtime, strict TypeScript ESM, NodeNext, pnpm workspaces and Docker Compose |
-| Primary dependencies | Existing OpenAIClient and 004 model baseline gpt-4o-mini, BullMQ, Redis, shared Prisma client and PostgreSQL |
-| Storage | Additive QualityAssessment migration, unique version identity and recoverable pending work. No historical backfill. |
-| Testing | Controlled evaluator, isolated PostgreSQL and Redis, targeted worker type checking, separate blinded 40-case acceptance run |
-| Project type | Background worker with local operator and evaluation commands |
-| Performance and scale | One joint call normally, maximum three per run. Bounded dispatch, no scan of all historical articles. Initial concurrency one per worker. |
-| Constraints | No backend, frontend, publication workflow, metadata grading, model-driven regeneration or new AI SDK. Shared types and persistence support worker behavior only. |
+| Runtime | Node.js 22, strict TypeScript ESM, NodeNext, pnpm workspaces |
+| Platform | Background worker and operator commands. Docker Compose for isolated validation |
+| Storage | PostgreSQL via shared Prisma client. Forward migration only. Redis and BullMQ remain for existing queues |
+| Performance | One local check per claimed pair, zero model calls. Immediate registration plus non-overlapping startup and 60-second sweeps of up to 100 registrations and 100 due checks per pass |
+| Scale | Indexed bounded batches, no historical backfill. Explicit historical requests take one candidate ID |
+| Testing | Existing tsx and assertions, synthetic fixtures, isolated PostgreSQL and Redis, one automated CLI smoke check with managed worker lifecycle, no live ingestion |
+| Scope | Worker, shared contracts and database support. No UI, API, metadata review, quality scoring or approval changes |
 
 ## Constitution Check
 
 | Principle | Before design | After design |
 | --- | --- | --- |
-| I Confidentiality | Pass. Only evidence and generated text are needed. | Pass. ID-only deliveries, private benchmark material, bounded diagnostics. |
-| II Integrity | Pass. Preserve attribution and source meaning. | Pass. Reuse verified input, isolate untrusted content, validate evidence and guard versioned writes. |
-| III Availability | Pass. Quality failure must remain visible and isolated. | Pass. Durable dispatch, independent consumers, bounded retries and explicit operational errors. |
-| IV Quality before display | Pass. Assess both texts independently. | Pass. No score grants publication rights. Existing approval controls remain in force. |
-| V One function | Pass. One quality assessment workflow. | Pass. Historical entry and benchmark exercise the same workflow. No review or publishing interface. |
+| Confidentiality | Pass. Limit inputs to saved pair and identity | Pass. Bounded diagnostics and private digests |
+| Integrity | Pass. Check untrusted fields without altering them | Pass. Exact shapes, guarded writes, no reproduction of unsafe values |
+| Resilience | Pass. Isolate failed candidates | Pass. Durable retries, independent sweeps and explicit errors |
+| Quality before display | Pass. Structural checks grant no approval | Pass. Existing editorial obligations and 005 controls remain in force |
+| One function | Pass. Verify saved pair structure | Pass. Queue suspension prevents legacy interference |
 
 ## Project Structure
 
 ### Documentation (this feature)
 
-Phase 0 records [decisions and alternatives](research.md). Phase 1 defines the [data model](data-model.md), [worker interface](contracts/worker.md), [benchmark](contracts/benchmark.md) and [validation guide](quickstart.md).
+Phase 0 [research](research.md). Phase 1 [data model](data-model.md), [worker contract](contracts/worker.md) and [validation guide](quickstart.md). Archived quality artifacts are historical only.
 
 ### Source Code (repository root)
 
-| Boundary | Planned changes |
+| Boundary | Planned integration |
 | --- | --- |
-| packages/shared | DTO/quality-assessment.dto.ts and index.ts expose assessment types and immutable rubric identity. Keep canonical input hashing in a single database helper. |
-| packages/database | prisma/schema.prisma and a new migration. src/services/summary-source.service.ts sets ArticleCandidate.qualityRegistrationPending only on a winning generated write. src/services/quality-assessment.service.ts owns version keys, locks, attempt reservations, recovery and guarded persistence. |
-| apps/workers/agents | Add prompts/quality-assessment.prompt.ts, quality/quality-assessment.agent.ts and quality/quality-result.validator.ts. Extend lib/openai/openai.client.ts with optional per-request controls while preserving 004 defaults. |
-| apps/workers/services and jobs | services/quality/quality-scoring.service.ts computes outcomes. jobs/assess-quality.job.ts orchestrates evaluation. jobs/meta-data-extracting.job.ts requests post-commit dispatch separately from generation failures. jobs/request-quality.job.ts supports one historical candidate. |
-| apps/workers/queues | quality.queue.ts publishes IDs using existing connection settings. workers/quality.worker.ts consumes claims. queue-listener.ts owns startup, periodic recovery and shutdown alongside existing listeners. Respect the AI guard in apps/workers/index.ts and standalone entry points. |
-| Operations | apps/workers/jobs/benchmark-quality.job.ts runs isolated evaluation and reporting. apps/workers/checks/quality-check.ts provides controlled verification without a new test framework. Wire wk:quality:request, wk:quality:check and wk:quality:benchmark through apps/workers/package.json and package.json. Document commands and limits in README.md. |
+| packages/shared | DTO/summary-schema.dto.ts and index.ts expose decisions, reason codes and safe field paths |
+| packages/database | prisma/schema.prisma and new migration. src/services/summary-source.service.ts marks generated pairs. src/services/summary-schema.service.ts owns registration, identity, claims, guarded reads and result history |
+| apps/workers | utils/helpers/summary-schema.helper.ts owns pure checks. agents/extracting/generation-result.validator.ts keeps 004 behavior through delegation |
+| Worker lifecycle | jobs/meta-data-extracting.job.ts performs post-commit handoff. jobs/check-summary-schema.job.ts orchestrates checks. index.ts and queues/queue-listener.ts share one startup and shutdown path per process, keeping provider imports behind the AI guard |
+| Operations | Add jobs/request-summary-schema.job.ts, checks/summary-schema-check.ts and scripts in both package manifests. Update README.md. Disable live quality entry points per [contract](contracts/worker.md) |
 
-**Structure decision** — PostgreSQL owns eligibility and the call budget, Redis delivers work, the agent validates provider output and the application computes outcomes. Hold no database lock during a provider request.
+**Structure decision** — Keep validation outside the AI agent dependency graph. Only the worker consumes schema decisions. No new queue or SDK.
 
-## Delivery and validation
-
-Start implementation on the dedicated target branch. Apply the forward migration and regenerate the Prisma client before activating new workers. Drain old writers at cutover so every new 004 commit marks new pairs for post-commit registration. Activate recovery and confirm registration and Redis outage recovery before enabling normal input. Rollback pauses quality consumption and preserves assessment rows and call counts. Record any generation during rollback for explicit reconciliation.
- Freeze calibration source fingerprints and reject overlap before inference. Require explicit human defect decisions and human review of every non-pass explanation per the benchmark contract.
-Verify US1 scoring first, US2 dispatch and failure isolation next, then US3 benchmark readiness and human acceptance. Track automated checks separately in the next tasks phase. Record redacted counts in specs/006-verify-content-quality/verification.md during implementation. A missing human reference set blocks editorial certification. No constitution exception is required.
+Start implementation on the dedicated target branch. Track automated checks separately and record redacted outcomes in verification.md. Apply the additive migration before starting new writers. Follow the cutover and rollback checks in the guide. No constitutional exceptions.
